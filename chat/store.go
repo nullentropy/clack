@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -72,6 +73,8 @@ type msgKey struct {
 }
 
 const maxPosted = 1000
+
+var listenRetry = 5 * time.Second
 
 type Alert struct {
 	Channel string
@@ -167,13 +170,58 @@ func (s *Store) Start(ctx context.Context) error {
 		s.mu.Unlock()
 	}()
 
-	go func() {
-		if err := s.backend.Listen(ctx, s.Apply); err != nil && ctx.Err() == nil {
-			log.Printf("live events stopped: %v", err)
-			s.Apply(Link{State: Offline, Err: err})
-		}
-	}()
+	go s.listen(ctx)
 	return nil
+}
+
+// listen keeps live events coming until ctx ends
+// slack doesn't replay events sent while the socket was down so reconnections
+// re-fetch what's open
+func (s *Store) listen(ctx context.Context) {
+	var reconnect atomic.Bool
+	emit := func(ev Event) {
+		if l, ok := ev.(Link); ok && l.State == Connected && reconnect.Swap(true) {
+			go s.resync(ctx)
+		}
+		s.Apply(ev)
+	}
+	for {
+		err := s.backend.Listen(ctx, emit)
+		if ctx.Err() != nil {
+			return
+		}
+		reconnect.Store(true)
+		if err == nil {
+			err = errors.New("the connection closed")
+		}
+		log.Printf("live events stopped: %v", err)
+		s.Apply(Link{State: Offline, Err: err})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(listenRetry):
+		}
+	}
+}
+
+func (s *Store) resync(ctx context.Context) {
+	s.mu.Lock()
+	var channels []string
+	for id, done := range s.loaded {
+		if done && !s.open[id] {
+			channels = append(channels, id)
+		}
+	}
+	clear(s.loaded)
+	threads := slices.Collect(maps.Keys(s.threads))
+	s.mu.Unlock()
+	for _, id := range channels {
+		s.Load(ctx, id)
+	}
+	for _, k := range threads {
+		s.fetchThread(ctx, k)
+	}
+	s.readCursors(ctx) // and loads every open conversation
 }
 
 func (s *Store) readCursors(ctx context.Context) {
@@ -661,28 +709,33 @@ func (s *Store) LoadThread(ctx context.Context, channel string, thread TS) {
 	if done {
 		return
 	}
-	go func() {
-		msgs, err := s.backend.Replies(ctx, channel, thread)
-		s.mu.Lock()
-		if err != nil {
-			log.Printf("replies %s/%s: %v", channel, thread, err)
+	go s.fetchThread(ctx, k)
+}
+
+func (s *Store) fetchThread(ctx context.Context, k threadKey) {
+	channel, thread := k.channel, k.ts
+	msgs, err := s.backend.Replies(ctx, channel, thread)
+	s.mu.Lock()
+	if err != nil {
+		log.Printf("replies %s/%s: %v", channel, thread, err)
+		if s.threads[k] == nil {
 			delete(s.threads, k)
-		} else {
-			s.index(msgs...)
-			s.threads[k] = merge(s.threads[k], msgs)
-			if slices.ContainsFunc(msgs, func(m Message) bool { return m.User == s.snap.Self }) {
-				s.postedIn[k] = true
-			}
-			if s.unreadReplies[k] > 0 {
-				s.showParent(k)
-			}
 		}
-		subs := s.subscribers()
-		s.mu.Unlock()
-		for _, fn := range subs {
-			fn(Change{Channel: channel})
+	} else {
+		s.index(msgs...)
+		s.threads[k] = merge(s.threads[k], msgs)
+		if slices.ContainsFunc(msgs, func(m Message) bool { return m.User == s.snap.Self }) {
+			s.postedIn[k] = true
 		}
-	}()
+		if s.unreadReplies[k] > 0 {
+			s.showParent(k)
+		}
+	}
+	subs := s.subscribers()
+	s.mu.Unlock()
+	for _, fn := range subs {
+		fn(Change{Channel: channel})
+	}
 }
 
 // Thread returns a copy.

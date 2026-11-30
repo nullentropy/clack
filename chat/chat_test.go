@@ -60,6 +60,7 @@ type fakeBackend struct {
 	away        map[string]bool
 	awayErr     error
 	send        func(text string) (TS, error) // nil posts straight away
+	listen      func(ctx context.Context, emit func(Event)) error
 }
 
 func (f *fakeBackend) Send(_ context.Context, _ string, _ TS, text string) (TS, error) {
@@ -79,9 +80,15 @@ func (f *fakeBackend) Bootstrap(context.Context) (Snapshot, error) {
 		{ID: "S2", Handle: "mice", Members: []string{"U1"}},
 	}}, nil
 }
-func (f *fakeBackend) History(context.Context, string) ([]Message, error) { return f.history, nil }
+func (f *fakeBackend) History(context.Context, string) ([]Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.history), nil
+}
 func (f *fakeBackend) Replies(context.Context, string, TS) ([]Message, error) {
-	return f.replies, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.replies), nil
 }
 func (f *fakeBackend) Edit(context.Context, string, TS, string) error    { return nil }
 func (f *fakeBackend) React(context.Context, string, TS, string) error   { return nil }
@@ -141,7 +148,13 @@ func (f *fakeBackend) find(key string) (Channel, error) {
 	}
 	return Channel{}, errors.New("not found: " + key)
 }
-func (f *fakeBackend) Listen(ctx context.Context, _ func(Event)) error { <-ctx.Done(); return nil }
+func (f *fakeBackend) Listen(ctx context.Context, emit func(Event)) error {
+	if f.listen != nil {
+		return f.listen(ctx, emit)
+	}
+	<-ctx.Done()
+	return nil
+}
 
 func startStore(t *testing.T, b Backend) (*Store, chan Change) {
 	return startStoreIn(t, b, t.TempDir())

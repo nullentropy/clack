@@ -613,6 +613,8 @@ func (b *Backend) Send(ctx context.Context, channel string, thread chat.TS, text
 
 func (b *Backend) Listen(ctx context.Context, emit func(chat.Event)) error {
 	client := socketmode.New(b.api)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
 		for {
 			select {
