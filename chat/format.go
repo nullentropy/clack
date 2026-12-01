@@ -18,11 +18,11 @@ func Plain(text string, user func(id string) string, channel func(id string) str
 		if end < 0 {
 			break
 		}
-		b.WriteString(html.UnescapeString(text[:open]))
+		b.WriteString(Emojify(html.UnescapeString(text[:open])))
 		b.WriteString(entity(text[open+1:open+end], user, channel))
 		text = text[open+end+1:]
 	}
-	b.WriteString(html.UnescapeString(text))
+	b.WriteString(Emojify(html.UnescapeString(text)))
 	return b.String()
 }
 
@@ -175,7 +175,7 @@ func (f *formatter) add(text string, style Run) {
 
 func (f *formatter) inline(s string, style Run) {
 	unflushed := 0
-	flush := func(end int) { f.add(html.UnescapeString(s[unflushed:end]), style) }
+	flush := func(end int) { f.add(Emojify(html.UnescapeString(s[unflushed:end])), style) }
 	for i := 0; i < len(s); {
 		switch c := s[i]; c {
 		case '<':

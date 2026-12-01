@@ -44,7 +44,7 @@ func (u User) StatusLine(now time.Time) string {
 	if !u.StatusUntil.IsZero() && !now.Before(u.StatusUntil) {
 		return ""
 	}
-	return strings.TrimSpace(u.StatusEmoji + " " + u.Status)
+	return strings.TrimSpace(Emojify(u.StatusEmoji) + " " + u.Status)
 }
 
 func (u User) Display() string {
@@ -81,6 +81,7 @@ type Message struct {
 	Root        string
 	Files       []File
 	Attachments []Attachment
+	Tables      []Table
 	Reactions   []Reaction
 
 	System  bool // joins, leaves and other events that aren't messages
@@ -98,10 +99,20 @@ type Reaction struct {
 // Equal reports whether two messages render the same.
 func (m Message) Equal(o Message) bool {
 	return m.TS == o.TS && m.System == o.System && m.Pending == o.Pending && m.User == o.User && m.Username == o.Username && m.Text == o.Text &&
-		m.ThreadTS == o.ThreadTS && m.Broadcast == o.Broadcast && m.Root == o.Root && m.Replies == o.Replies && m.NewReplies == o.NewReplies && slices.Equal(m.Files, o.Files) && slices.Equal(m.Attachments, o.Attachments) &&
+		m.ThreadTS == o.ThreadTS && m.Broadcast == o.Broadcast && m.Root == o.Root && m.Replies == o.Replies && m.NewReplies == o.NewReplies && slices.Equal(m.Files, o.Files) && slices.Equal(m.Attachments, o.Attachments) && slices.EqualFunc(m.Tables, o.Tables, Table.Equal) &&
 		slices.EqualFunc(m.Reactions, o.Reactions, func(a, b Reaction) bool {
 			return a.Name == b.Name && slices.Equal(a.Users, b.Users)
 		})
+}
+
+// Table is a Block Kit table block.
+type Table struct {
+	Rows  [][]string // each cell is Slack mrkdwn; the first row is the header
+	Align []string   // per column: "left", "center", "right", or "" for left
+}
+
+func (t Table) Equal(o Table) bool {
+	return slices.Equal(t.Align, o.Align) && slices.EqualFunc(t.Rows, o.Rows, slices.Equal)
 }
 
 // Attachment is an app's card under a message, or a link preview.

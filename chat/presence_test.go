@@ -103,7 +103,7 @@ func TestUserChangedUpdatesStatusUntilItExpires(t *testing.T) {
 	now := time.Now()
 	s.Apply(UserChanged{User: User{ID: "U3", RealName: "Ford Prefect", StatusEmoji: ":thumbsup:", Status: "Hitching a ride", StatusUntil: now.Add(time.Hour)}})
 	u, _ := s.User("U3")
-	if got := u.StatusLine(now); got != ":thumbsup: Hitching a ride" {
+	if got := u.StatusLine(now); got != "👍 Hitching a ride" {
 		t.Fatalf("status line %q", got)
 	}
 	if got := u.StatusLine(now.Add(2 * time.Hour)); got != "" {

@@ -245,7 +245,7 @@ func TestAwayNicksFadeAndShowStatusOnHover(t *testing.T) {
 			t.Fatalf("Arthur is away but his nick is %v", c)
 		}
 	}
-	if c, tip := nick("Ford Prefect"); c != nickColor("U3") || tip != "Ford Prefect · :thumbsup: Hitching a ride" {
+	if c, tip := nick("Ford Prefect"); c != nickColor("U3") || tip != "Ford Prefect · 👍 Hitching a ride" {
 		t.Fatalf("Ford's nick is %v with tip %v", c, tip)
 	}
 }
@@ -396,5 +396,63 @@ func TestThreadBroadcastsSayWhichThreadAndOpenIt(t *testing.T) {
 	}
 	if n := count(threadPane, func(s string) bool { return strings.HasPrefix(s, "replied to a thread") }); n != 0 {
 		t.Fatalf("the thread labels %d of its replies as broadcasts", n)
+	}
+}
+
+func TestTablesDrawAsABoxGrid(t *testing.T) {
+	tbl := chat.Table{
+		Rows: [][]string{
+			{"Name", "Score", "Note"},
+			{"<@U2>", "12", "a &amp; b"},
+			{"Bo", "7"},
+			{"Cy", "100", strings.Repeat("x", tableCellChars+5)},
+		},
+		Align: []string{"", "right"},
+	}
+	user := func(id string) string { return map[string]string{"U2": "ana"}[id] }
+	long := strings.Repeat("x", tableCellChars-1) + "…"
+	pad := strings.Repeat(" ", tableCellChars-4)
+	want := []string{
+		"┌──────┬───────┬─" + strings.Repeat("─", tableCellChars) + "─┐",
+		"│ Name │ Score │ Note" + pad + " │",
+		"├──────┼───────┼─" + strings.Repeat("─", tableCellChars) + "─┤",
+		"│ @ana │    12 │ a & b" + strings.Repeat(" ", tableCellChars-5) + " │",
+		"│ Bo   │     7 │ " + strings.Repeat(" ", tableCellChars) + " │",
+		"│ Cy   │   100 │ " + long + " │",
+		"└──────┴───────┴─" + strings.Repeat("─", tableCellChars) + "─┘",
+	}
+	got := tableLines(tbl, func(s string) string { return chat.Plain(s, user, user) })
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("table =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestReactionsShowTheirEmoji(t *testing.T) {
+	for r, want := range map[*chat.Reaction]string{
+		{Name: "+1", Users: []string{"U1", "U2"}}:          "👍 ×2",
+		{Name: "wave::skin-tone-2", Users: []string{"U1"}}: "👋🏻 ×1",
+		{Name: "partyparrot", Users: []string{"U1"}}:       "partyparrot ×1",
+	} {
+		if got := reactionLabel(*r); got != want {
+			t.Errorf("reactionLabel(%q) = %q, want %q", r.Name, got, want)
+		}
+	}
+}
+
+func TestTableColumnsCountEmojiAsTwoWide(t *testing.T) {
+	got := tableLines(chat.Table{Rows: [][]string{{"ok", "x"}, {":tada:", "y"}, {":flag-jp:", "z"}, {":man-raising-hand::skin-tone-2:", "w"}, {":heart:", "v"}, {"#", "u"}}}, func(s string) string { return chat.Plain(s, nil, nil) })
+	want := []string{
+		"┌────┬───┐",
+		"│ ok │ x │",
+		"├────┼───┤",
+		"│ 🎉 │ y │",
+		"│ 🇯🇵 │ z │",
+		"│ 🙋🏻‍♂️ │ w │",
+		"│ ❤️ │ v │",
+		"│ #  │ u │",
+		"└────┴───┘",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("table =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

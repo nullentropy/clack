@@ -317,3 +317,32 @@ func TestThreadBroadcastsKeepTheirThreadAndParent(t *testing.T) {
 		t.Fatalf("thread = %+v, want it to end with %+v", thread, want)
 	}
 }
+
+func TestTablesKeepTheirCells(t *testing.T) {
+	const msg = `{"type": "message", "user": "U1", "text": "scores", "ts": "1.0", "blocks": [
+		{"type": "table", "block_id": "t", "column_settings": [null, {"align": "right"}], "rows": [
+			[{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": "Name", "style": {"bold": true}}]}]},
+			 {"type": "raw_text", "text": "Score"}],
+			[{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+				{"type": "user", "user_id": "U2"}, {"type": "text", "text": " & "},
+				{"type": "link", "url": "https://x.test", "text": "site"}]}]},
+			 {"type": "raw_number", "value": 12.5}],
+			[{"type": "raw_text", "text": "a<b"}, null]
+		]}]}`
+	var m slack.Msg
+	if err := json.Unmarshal([]byte(msg), &m); err != nil {
+		t.Fatal(err)
+	}
+	got := (&Backend{}).message(context.Background(), m)
+	want := []chat.Table{{
+		Rows: [][]string{
+			{"Name", "Score"},
+			{"<@U2> &amp; <https://x.test|site>", "12.5"},
+			{"a&lt;b", ""},
+		},
+		Align: []string{"", "right"},
+	}}
+	if got.Text != "scores" || !slices.EqualFunc(got.Tables, want, chat.Table.Equal) {
+		t.Errorf("message = %+v, want text and tables %+v", got, want)
+	}
+}

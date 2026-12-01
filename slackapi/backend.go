@@ -333,6 +333,7 @@ func (b *Backend) message(ctx context.Context, m slack.Msg) chat.Message {
 		Replies:     m.ReplyCount,
 		Files:       append(files(m.Files), linkedImages(m.Blocks, m.Attachments)...),
 		Attachments: append(calls(m.Blocks), attachments(m.Attachments)...),
+		Tables:      tables(m.Blocks),
 		Reactions:   reactions(m.Reactions),
 		ReplyUsers:  m.ReplyUsers,
 	}
@@ -366,6 +367,87 @@ func calls(blocks slack.Blocks) []chat.Attachment {
 		out = append(out, a)
 	}
 	return out
+}
+
+func tables(blocks slack.Blocks) []chat.Table {
+	var out []chat.Table
+	for _, b := range blocks.BlockSet {
+		tb, ok := b.(*slack.TableBlock)
+		if !ok || len(tb.Rows) == 0 {
+			continue
+		}
+		t := chat.Table{Rows: make([][]string, len(tb.Rows))}
+		for i, row := range tb.Rows {
+			t.Rows[i] = make([]string, len(row))
+			for j, c := range row {
+				t.Rows[i][j] = cell(c)
+			}
+		}
+		for _, s := range tb.ColumnSettings {
+			t.Align = append(t.Align, string(s.Align))
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+var mrkdwnEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+func cell(c slack.TableCell) string {
+	switch c := c.(type) {
+	case *slack.TableRawTextCell:
+		return mrkdwnEscaper.Replace(c.Text)
+	case *slack.TableRawNumberCell:
+		return mrkdwnEscaper.Replace(cmp.Or(c.Text, strconv.FormatFloat(c.Value, 'f', -1, 64)))
+	case *slack.TableRichTextCell:
+		var b strings.Builder
+		for i, e := range c.Elements {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			richText(&b, e)
+		}
+		return b.String()
+	}
+	return ""
+}
+
+func richText(b *strings.Builder, e slack.RichTextElement) {
+	var elems []slack.RichTextSectionElement
+	switch e := e.(type) {
+	case *slack.RichTextSection:
+		elems = e.Elements
+	case *slack.RichTextQuote:
+		elems = e.Elements
+	case *slack.RichTextPreformatted:
+		elems = e.Elements
+	case *slack.RichTextList:
+		for i, item := range e.Elements {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			richText(b, item)
+		}
+		return
+	}
+	for _, el := range elems {
+		switch el := el.(type) {
+		case *slack.RichTextSectionTextElement:
+			b.WriteString(mrkdwnEscaper.Replace(el.Text))
+		case *slack.RichTextSectionUserElement:
+			b.WriteString("<@" + el.UserID + ">")
+		case *slack.RichTextSectionChannelElement:
+			b.WriteString("<#" + el.ChannelID + ">")
+		case *slack.RichTextSectionLinkElement:
+			if el.Text == "" {
+				b.WriteString("<" + el.URL + ">")
+			} else {
+				b.WriteString("<" + el.URL + "|" + mrkdwnEscaper.Replace(el.Text) + ">")
+			}
+		case *slack.RichTextSectionEmojiElement:
+			b.WriteString(":" + el.Name + ":")
+		}
+	}
 }
 
 var attachmentColors = map[string]string{"good": "#2eb67d", "warning": "#ecb22e", "danger": "#e01e5a"}

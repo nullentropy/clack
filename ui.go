@@ -336,10 +336,18 @@ func (w *window) reactionLine(rs []chat.Reaction) *caution.Node {
 		if slices.Contains(r.Users, w.store.Self()) {
 			color = "$accent"
 		}
-		row.Add(caution.Label(fmt.Sprintf("%s ×%d", r.Name, len(r.Users))).Mono().FontSize(fontSize).Color(color).
+		row.Add(caution.Label(reactionLabel(r)).Mono().FontSize(fontSize).Color(color).
 			Tip(strings.Join(w.userNames(r.Users), ", ")))
 	}
 	return row
+}
+
+func reactionLabel(r chat.Reaction) string {
+	name, ok := chat.EmojiName(r.Name)
+	if !ok {
+		name = r.Name
+	}
+	return fmt.Sprintf("%s ×%d", name, len(r.Users))
 }
 
 func (w *window) userNames(ids []string) []string {
@@ -886,7 +894,7 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 	if m.System && len(runs) > 0 {
 		runs[0].Text = strings.TrimPrefix(runs[0].Text, "@") // "@Arthur has joined the channel" reads as IRC's "arthur has joined"
 	}
-	if len(runs) > 0 || len(m.Files) == 0 && len(m.Attachments) == 0 {
+	if len(runs) > 0 || len(m.Files) == 0 && len(m.Attachments) == 0 && len(m.Tables) == 0 {
 		lines = append(lines, w.body(runs, color)...)
 	}
 	for _, u := range chat.HiddenURLs(m.Text) {
@@ -901,6 +909,9 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 	}
 	for _, a := range m.Attachments {
 		lines = append(lines, w.card(a))
+	}
+	for _, t := range m.Tables {
+		lines = append(lines, w.table(t)...)
 	}
 	if len(m.Reactions) > 0 {
 		lines = append(lines, w.reactionLine(m.Reactions))
@@ -978,6 +989,104 @@ func (w *window) card(a chat.Attachment) *caution.Node {
 		return card
 	}
 	return caution.VStack().Gap(2).Align("stretch").Kids(append(w.body(chat.Format(a.Pretext, w.userName, w.channelName), "$ink"), card)...)
+}
+
+const tableCellChars = 40
+
+func (w *window) table(t chat.Table) []*caution.Node {
+	var out []*caution.Node
+	for _, line := range tableLines(t, func(s string) string { return chat.Plain(s, w.userName, w.channelName) }) {
+		out = append(out, caution.Panel().H(lineHeight).Clips().Kids(
+			caution.Label(line).Mono().FontSize(fontSize).Color("$ink").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0)})))
+	}
+	return out
+}
+
+// cellWidth counts mono columns, drawing an emoji two wide.
+func cellWidth(s string) int {
+	n, last, prev, flag := 0, 0, rune(0), false
+	for _, r := range s {
+		w := 1
+		switch {
+		case prev == '\u200D', r == '\u200D', r >= 0x1F3FB && r <= 0x1F3FF, r == 0x20E3:
+			w = 0
+		case r == '\uFE0F':
+			w = 2 - last // a text symbol drawn as emoji
+			if last == 0 {
+				w = 0
+			}
+		case r >= 0x1F1E6 && r <= 0x1F1FF:
+			w = 2
+			if flag {
+				w = 0
+			}
+		case r >= 0x1F000:
+			w = 2
+		}
+		flag = r >= 0x1F1E6 && r <= 0x1F1FF && !flag
+		n += w
+		if r != '\uFE0F' {
+			last = w
+		} else {
+			last += w
+		}
+		prev = r
+	}
+	return n
+}
+
+func tableLines(t chat.Table, plain func(string) string) []string {
+	cols := 0
+	for _, row := range t.Rows {
+		cols = max(cols, len(row))
+	}
+	cells := make([][]string, len(t.Rows))
+	widths := make([]int, cols)
+	for i, row := range t.Rows {
+		cells[i] = make([]string, cols)
+		for j, c := range row {
+			text := strings.Join(strings.Fields(plain(c)), " ")
+			if r := []rune(text); len(r) > tableCellChars {
+				text = string(r[:tableCellChars-1]) + "…"
+			}
+			cells[i][j] = text
+			widths[j] = max(widths[j], cellWidth(text))
+		}
+	}
+	rule := func(left, mid, right string) string {
+		var b strings.Builder
+		b.WriteString(left)
+		for j, wd := range widths {
+			if j > 0 {
+				b.WriteString(mid)
+			}
+			b.WriteString(strings.Repeat("─", wd+2))
+		}
+		return b.String() + right
+	}
+	out := []string{rule("┌", "┬", "┐")}
+	for i, row := range cells {
+		var b strings.Builder
+		b.WriteString("│")
+		for j, text := range row {
+			gap := widths[j] - cellWidth(text)
+			left := 0
+			if j < len(t.Align) {
+				switch t.Align[j] {
+				case "right":
+					left = gap
+				case "center":
+					left = gap / 2
+				}
+			}
+			fmt.Fprintf(&b, " %*s%s%*s │", left, "", text, gap-left, "")
+		}
+		out = append(out, b.String())
+		if i == 0 && len(cells) > 1 {
+			out = append(out, rule("├", "┼", "┤"))
+		}
+	}
+	return append(out, rule("└", "┴", "┘"))
 }
 
 // cardLines and cardChars match where slack folds a long card.
