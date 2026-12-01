@@ -16,8 +16,8 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
-github.com/nullentropy/caution v0.39.0 h1:L+vBkXL1jc380ou3k7xrJo60XWTvrwoni21q4VtwjI4=
-github.com/nullentropy/caution v0.39.0/go.mod h1:xN8elbmMZHGlJ23vrXcL5fyUMMBGLsGMVPUjS39ozGw=
+github.com/nullentropy/caution v0.39.2 h1:B6fxNaT/NHC3Mf9Y5Q9rfLZ1BWLtjBQypogGE5IRrsg=
+github.com/nullentropy/caution v0.39.2/go.mod h1:mmAAeTTLPD5EGu5ERAOJC0c7n7xw/fLRNr6fM9XWbHQ=
 github.com/rs/zerolog v1.35.1 h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=
 github.com/rs/zerolog v1.35.1/go.mod h1:EjML9kdfa/RMA7h/6z6pYmq1ykOuA8/mjWaEvGI+jcw=
 github.com/slack-go/slack v0.32.0 h1:N9zo22Hoz5Hx+rXwtRZSdkJP/3FrQ24eBGSf3A5S3EE=
