@@ -64,6 +64,7 @@ func (sc *screen) goItems() []caution.MenuItem {
 		caution.MenuItem{Title: "Leave Channel", OnPick: sc.onChat(func(w *window) { w.part(w.active, "") })},
 		caution.MenuItem{Title: "Clear Scrollback", OnPick: sc.onChat((*window).clear)},
 		caution.MenuItem{Title: "Members", OnPick: sc.onChat(func(w *window) { w.who(w.active) })},
+		caution.MenuItem{Title: "Join Huddle in Browser", Key: "cmd+shift+h", OnPick: sc.onChat(func(w *window) { w.openHuddle(w.active) })},
 	)
 }
 

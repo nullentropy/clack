@@ -33,6 +33,8 @@ const helpText = `COMMANDS
   /unmute name, -a       show them here again, or unmute everywhere
   /mute                  list who's muted
   /close                 close the open thread
+  /huddle                join this conversation's huddle in your browser,
+                         or start one
   /clear                 hide scrollback until relaunch
   //text                 send a message starting with /
 
@@ -59,6 +61,7 @@ KEYS
   Alt+1…9, Cmd+1…9       open the Nth buffer
   Alt+↑, Alt+↓           previous or next buffer
   Cmd+K, Ctrl+K          quick switcher; ↑ ↓ to pick, Enter to open
+  Cmd+Shift+H            /huddle; Ctrl+Shift+H off macOS
   Cmd+,                  settings, on macOS
   Cmd+V                  with an image copied, upload it
   Esc                    close a popup
@@ -67,6 +70,7 @@ MOUSE
   reply count            open the thread
   image                  full size
   link, #channel         open it
+  join the huddle        open the huddle in your browser
   drop a file            upload a file`
 
 func (w *window) command(to target, text string) bool {
@@ -124,6 +128,8 @@ func (w *window) command(to target, text string) bool {
 		w.mute(to.channel, arg, false)
 	case "close":
 		w.closeThread()
+	case "huddle":
+		w.openHuddle(to.channel)
 	case "settings", "tokens":
 		w.openSettings()
 	case "help":

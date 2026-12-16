@@ -423,6 +423,8 @@ func (w *window) spanClick(action string) {
 		}
 		w.store.SetOpen(ref, true)
 		w.open(ref)
+	case "huddle":
+		w.openHuddle(ref)
 	case "file":
 		w.download(ref)
 	case "thread":
@@ -899,6 +901,9 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 	}
 	for _, u := range chat.HiddenURLs(m.Text) {
 		lines = append(lines, w.linkLine(u))
+	}
+	if replies && m.Huddle == chat.HuddleLive && w.active != statusKey {
+		lines = append(lines, w.huddleLine(w.active))
 	}
 	maxW := float64(imageW)
 	if !replies {

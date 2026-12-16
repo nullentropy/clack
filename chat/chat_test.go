@@ -512,6 +512,23 @@ func TestDemoSearchAndMembers(t *testing.T) {
 	}
 }
 
+func TestEditKeepsHuddleState(t *testing.T) {
+	s, changes := startStore(t, &fakeBackend{})
+	ts := TSFromTime(time.Now())
+	s.Apply(Posted{Channel: "C1", Msg: Message{TS: ts, System: true, Huddle: HuddleLive}})
+	s.Apply(Edited{Channel: "C1", Msg: Message{TS: ts, System: true, Huddle: HuddleUnknown, Replies: 1}})
+	<-changes
+	<-changes
+	if msgs, _ := s.Timeline("C1"); msgs[0].Huddle != HuddleLive {
+		t.Fatalf("huddle after edit = %v, want it still live", msgs[0].Huddle)
+	}
+	s.Apply(Edited{Channel: "C1", Msg: Message{TS: ts, System: true, Huddle: HuddleEnded}})
+	<-changes
+	if msgs, _ := s.Timeline("C1"); msgs[0].Huddle != HuddleEnded {
+		t.Fatalf("huddle after it ended = %v, want ended", msgs[0].Huddle)
+	}
+}
+
 func TestReactionsAddRemoveAndSurviveEdits(t *testing.T) {
 	ts := TSFromTime(time.Now().Add(time.Second))
 	s, changes := startStore(t, &fakeBackend{})

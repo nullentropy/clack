@@ -20,6 +20,7 @@ func (sc *screen) bindKeys() {
 	on(func(w *window) { w.step(-1) }, "alt+up")
 	on(func(w *window) { w.step(+1) }, "alt+down")
 	on((*window).showSwitcher, "cmd+k", "ctrl+k")
+	on(func(w *window) { w.openHuddle(w.active) }, "cmd+shift+h", "ctrl+shift+h")
 }
 
 func (w *window) buffers() []string {

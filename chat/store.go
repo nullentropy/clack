@@ -504,6 +504,9 @@ func (s *Store) Apply(ev Event) {
 				if e.Msg.Root == "" {
 					e.Msg.Root = msgs[i].Root // slack sends the parent with a broadcast but not with its edits
 				}
+				if e.Msg.Huddle == HuddleUnknown {
+					e.Msg.Huddle = msgs[i].Huddle
+				}
 				e.Msg.NewReplies = msgs[i].NewReplies
 				msgs[i] = e.Msg
 			}
@@ -1009,9 +1012,10 @@ func (s *Store) pushRead(channel string) {
 	}()
 }
 
-func (s *Store) Team() string { s.mu.Lock(); defer s.mu.Unlock(); return s.snap.Team }
-func (s *Store) Self() string { s.mu.Lock(); defer s.mu.Unlock(); return s.snap.Self }
-func (s *Store) Link() Link   { s.mu.Lock(); defer s.mu.Unlock(); return s.link }
+func (s *Store) Team() string   { s.mu.Lock(); defer s.mu.Unlock(); return s.snap.Team }
+func (s *Store) TeamID() string { s.mu.Lock(); defer s.mu.Unlock(); return s.snap.TeamID }
+func (s *Store) Self() string   { s.mu.Lock(); defer s.mu.Unlock(); return s.snap.Self }
+func (s *Store) Link() Link     { s.mu.Lock(); defer s.mu.Unlock(); return s.link }
 
 // MarkProblem is why slack last refused to mark something read, or "" once a mark succeeds.
 func (s *Store) MarkProblem() string { s.mu.Lock(); defer s.mu.Unlock(); return s.markErr }

@@ -264,7 +264,55 @@ func (b *Backend) History(ctx context.Context, channel string) ([]chat.Message, 
 	for i, m := range resp.Messages {
 		out[len(out)-1-i] = withRoot(b.message(ctx, m.Msg), m.Root)
 	}
+	b.huddleStates(ctx, channel, out)
 	return out, nil
+}
+
+func (b *Backend) huddleStates(ctx context.Context, channel string, msgs []chat.Message) {
+	newest := true
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Huddle == chat.NotHuddle {
+			continue
+		}
+		if !newest {
+			msgs[i].Huddle = chat.HuddleEnded
+			continue
+		}
+		newest = false
+		room, err := b.huddleRoom(ctx, channel, msgs[i].TS)
+		if err != nil {
+			log.Printf("huddle %s/%s: %v", channel, msgs[i].TS, err)
+			continue
+		}
+		msgs[i].Huddle = huddleState(room)
+	}
+}
+
+func (b *Backend) huddleRoom(ctx context.Context, channel string, ts chat.TS) (*slack.HuddleRoom, error) {
+	var r struct {
+		slack.SlackResponse
+		Messages []struct {
+			Room *slack.HuddleRoom `json:"room"`
+		} `json:"messages"`
+	}
+	form := url.Values{"channel": {channel}, "latest": {string(ts)}, "inclusive": {"true"}, "limit": {"1"}}
+	if err := b.call(ctx, "conversations.history", form, &r); err != nil {
+		return nil, err
+	}
+	if len(r.Messages) == 0 {
+		return nil, nil
+	}
+	return r.Messages[0].Room, nil
+}
+
+func huddleState(room *slack.HuddleRoom) chat.Huddle {
+	switch {
+	case room == nil:
+		return chat.HuddleUnknown
+	case room.HasEnded || room.DateEnd > 0:
+		return chat.HuddleEnded
+	}
+	return chat.HuddleLive
 }
 
 func (b *Backend) Members(ctx context.Context, channel string) ([]string, error) {
@@ -336,7 +384,15 @@ func (b *Backend) message(ctx context.Context, m slack.Msg) chat.Message {
 		Tables:      tables(m.Blocks),
 		Reactions:   reactions(m.Reactions),
 		ReplyUsers:  m.ReplyUsers,
+		Huddle:      huddleOf(m.SubType),
 	}
+}
+
+func huddleOf(subtype string) chat.Huddle {
+	if subtype == "huddle_thread" {
+		return chat.HuddleUnknown
+	}
+	return chat.NotHuddle
 }
 
 func withRoot(m chat.Message, root *slack.Msg) chat.Message {
@@ -606,8 +662,13 @@ func (b *Backend) Mark(ctx context.Context, channel string, ts chat.TS) error {
 // subscriptions.thread.mark is undocumented, but slack accepts it from a user token.
 func (b *Backend) MarkThread(ctx context.Context, channel string, thread, ts chat.TS) error {
 	form := url.Values{"channel": {channel}, "thread_ts": {string(thread)}, "ts": {string(ts)}, "read": {"1"}}
+	var r slack.SlackResponse
+	return b.call(ctx, "subscriptions.thread.mark", form, &r)
+}
+
+func (b *Backend) call(ctx context.Context, method string, form url.Values, out interface{ Err() error }) error {
 	return retry(ctx, func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.apiURL+"subscriptions.thread.mark", strings.NewReader(form.Encode()))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.apiURL+method, strings.NewReader(form.Encode()))
 		if err != nil {
 			return err
 		}
@@ -622,11 +683,10 @@ func (b *Backend) MarkThread(ctx context.Context, channel string, thread, ts cha
 			after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 			return &slack.RateLimitedError{RetryAfter: time.Duration(after) * time.Second}
 		}
-		var r slack.SlackResponse
-		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-			return fmt.Errorf("subscriptions.thread.mark: %s: %w", resp.Status, err)
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return fmt.Errorf("%s: %s: %w", method, resp.Status, err)
 		}
-		return r.Err()
+		return out.Err()
 	})
 }
 
@@ -742,7 +802,11 @@ func (b *Backend) handle(client *socketmode.Client, ev socketmode.Event, emit fu
 			}
 		}
 		if m, ok := api.InnerEvent.Data.(*slackevents.MessageEvent); ok {
-			if e := b.messageEvent(m); e != nil {
+			var payload json.RawMessage
+			if ev.Request != nil {
+				payload = ev.Request.Payload
+			}
+			if e := b.messageEvent(m, payload); e != nil {
 				emit(e)
 			}
 			// the event carries no topic, so the channel is fetched again
@@ -777,13 +841,17 @@ func (b *Backend) refresh(channel string, emit func(chat.Event)) {
 	emit(chat.ChannelChanged{Channel: c})
 }
 
-func (b *Backend) messageEvent(m *slackevents.MessageEvent) chat.Event {
+func (b *Backend) messageEvent(m *slackevents.MessageEvent, payload json.RawMessage) chat.Event {
 	switch m.SubType {
 	case "message_changed":
 		if m.Message == nil {
 			return nil
 		}
-		return chat.Edited{Channel: m.Channel, Msg: b.message(context.Background(), *m.Message)}
+		msg := b.message(context.Background(), *m.Message)
+		if msg.Huddle != chat.NotHuddle {
+			msg.Huddle = huddleState(editedRoom(payload))
+		}
+		return chat.Edited{Channel: m.Channel, Msg: msg}
 	case "message_deleted":
 		return chat.Deleted{Channel: m.Channel, TS: chat.TS(m.DeletedTimeStamp)}
 	case "", "bot_message", "thread_broadcast", "me_message", "file_share",
@@ -792,7 +860,25 @@ func (b *Backend) messageEvent(m *slackevents.MessageEvent) chat.Event {
 			return nil
 		}
 		// slackevents copies the whole event into Message, even for a plain post.
-		return chat.Posted{Channel: m.Channel, Msg: withRoot(b.message(context.Background(), *m.Message), m.Root)}
+		msg := withRoot(b.message(context.Background(), *m.Message), m.Root)
+		if msg.Huddle != chat.NotHuddle {
+			msg.Huddle = huddleState(m.Room)
+		}
+		return chat.Posted{Channel: m.Channel, Msg: msg}
 	}
 	return nil
+}
+
+func editedRoom(payload json.RawMessage) *slack.HuddleRoom {
+	var p struct {
+		Event struct {
+			Message struct {
+				Room *slack.HuddleRoom `json:"room"`
+			} `json:"message"`
+		} `json:"event"`
+	}
+	if json.Unmarshal(payload, &p) != nil {
+		return nil
+	}
+	return p.Event.Message.Room
 }

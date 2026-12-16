@@ -86,10 +86,20 @@ type Message struct {
 
 	System  bool // joins, leaves and other events that aren't messages
 	Pending bool
+	Huddle  Huddle
 
 	ReplyUsers []string
 	NewReplies int
 }
+
+type Huddle int
+
+const (
+	NotHuddle Huddle = iota
+	HuddleUnknown
+	HuddleLive
+	HuddleEnded
+)
 
 type Reaction struct {
 	Name  string // the emoji's slack name
@@ -98,7 +108,7 @@ type Reaction struct {
 
 // Equal reports whether two messages render the same.
 func (m Message) Equal(o Message) bool {
-	return m.TS == o.TS && m.System == o.System && m.Pending == o.Pending && m.User == o.User && m.Username == o.Username && m.Text == o.Text &&
+	return m.TS == o.TS && m.System == o.System && m.Huddle == o.Huddle && m.Pending == o.Pending && m.User == o.User && m.Username == o.Username && m.Text == o.Text &&
 		m.ThreadTS == o.ThreadTS && m.Broadcast == o.Broadcast && m.Root == o.Root && m.Replies == o.Replies && m.NewReplies == o.NewReplies && slices.Equal(m.Files, o.Files) && slices.Equal(m.Attachments, o.Attachments) && slices.EqualFunc(m.Tables, o.Tables, Table.Equal) &&
 		slices.EqualFunc(m.Reactions, o.Reactions, func(a, b Reaction) bool {
 			return a.Name == b.Name && slices.Equal(a.Users, b.Users)

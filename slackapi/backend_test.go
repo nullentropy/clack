@@ -176,8 +176,67 @@ func TestHuddlesShowWithTheirThread(t *testing.T) {
 		t.Fatalf("events = %+v, want the huddle posted", got)
 	}
 	p, ok := got[0].(chat.Posted)
-	if !ok || !p.Msg.System || p.Msg.Text != "A huddle started" || p.Msg.Replies != 3 {
-		t.Fatalf("event = %+v, want a system line for the huddle with its 3 replies", got[0])
+	if !ok || !p.Msg.System || p.Msg.Text != "A huddle started" || p.Msg.Replies != 3 || p.Msg.Huddle != chat.HuddleLive {
+		t.Fatalf("event = %+v, want a system line for the running huddle with its 3 replies", got[0])
+	}
+}
+
+func TestEditedHuddleEnds(t *testing.T) {
+	payload := `{
+		"type": "event_callback", "event": {
+			"type": "message", "subtype": "message_changed", "channel": "C1", "ts": "1700000500.000100",
+			"message": {
+				"type": "message", "subtype": "huddle_thread", "user": "USLACKBOT", "text": "", "ts": "1700000000.000100",
+				"room": {"id": "R1", "date_start": 1700000000, "date_end": 1700000400, "has_ended": true}
+			}
+		}
+	}`
+	parsed, err := slackevents.ParseEvent(json.RawMessage(payload), slackevents.OptionNoVerifyToken())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := (&Backend{}).messageEvent(parsed.InnerEvent.Data.(*slackevents.MessageEvent), json.RawMessage(payload))
+	if e, ok := got.(chat.Edited); !ok || e.Msg.Huddle != chat.HuddleEnded {
+		t.Fatalf("event = %+v, want the huddle marked ended", got)
+	}
+}
+
+func TestHistoryHuddleStates(t *testing.T) {
+	lookups := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/conversations.history" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.FormValue("latest") != "" {
+			lookups++
+			if r.FormValue("latest") != "3.0" {
+				t.Errorf("looked up the huddle at %s, want 3.0", r.FormValue("latest"))
+			}
+			fmt.Fprint(w, `{"ok": true, "messages": [{"type": "message", "subtype": "huddle_thread", "ts": "3.0", "room": {"id": "R2", "has_ended": false}}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"ok": true, "messages": [
+			{"type": "message", "user": "U1", "text": "joining", "ts": "4.0"},
+			{"type": "message", "subtype": "huddle_thread", "user": "USLACKBOT", "text": "", "ts": "3.0"},
+			{"type": "message", "subtype": "huddle_thread", "user": "USLACKBOT", "text": "", "ts": "1.0"}
+		]}`)
+	}))
+	defer srv.Close()
+	b := &Backend{api: slack.New("xoxp-x", slack.OptionAPIURL(srv.URL+"/")), token: "xoxp-x", apiURL: srv.URL + "/", bots: map[string]string{}}
+	msgs, err := b.History(context.Background(), "C1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states []chat.Huddle
+	for _, m := range msgs {
+		states = append(states, m.Huddle)
+	}
+	if want := []chat.Huddle{chat.HuddleEnded, chat.HuddleLive, chat.NotHuddle}; !slices.Equal(states, want) {
+		t.Fatalf("huddle states = %v, want %v", states, want)
+	}
+	if lookups != 1 {
+		t.Fatalf("looked up %d huddles, want 1", lookups)
 	}
 }
 
