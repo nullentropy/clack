@@ -2,11 +2,13 @@
 //
 //	go run . -native         # asks for Slack tokens the first time
 //	go run . -demo -native   # offline workspace, no tokens
+//	go run . stream          # print messages as JSON lines
 package main
 
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +23,12 @@ import (
 var packaged bool
 
 func main() {
+	if cmd, gui, fail := dispatch(os.Args[1:]); fail {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(1)
+	} else if !gui {
+		os.Exit(runCLI(cmd, os.Args[2:]))
+	}
 	nativeFlag := flag.Bool("native", false, "open as a desktop window instead of serving HTTP")
 	addr := flag.String("addr", ":8787", `listen address: ":8787" or "unix:/path.sock"`)
 	demo := flag.Bool("demo", false, "use the offline demo workspace instead of Slack")
@@ -39,6 +47,10 @@ func main() {
 	}
 	if !*demo {
 		startUpdates(a, win.flush)
+		a.hub = &hub{}
+		if err := a.hub.serve(streamSock(*dir)); err != nil {
+			log.Printf("stream: %v", err)
+		}
 	}
 	if *demo {
 		store := chat.NewStore(&chat.Demo{Chatter: *chatter}, *dir)

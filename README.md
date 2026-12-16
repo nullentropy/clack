@@ -38,3 +38,39 @@ settings and reinstall it.
 The first time clack starts without tokens, it asks for both and saves them in
 `~/.config/clack/settings.json` (or under `$XDG_CONFIG_HOME`). If slack rejects them
 or doesn't answer within 30 seconds then the client will ask again.
+
+## Command line
+
+These commands use the saved tokens and print one JSON object per line, for use in
+scripts.
+
+```
+clack stream [--window [min-max]]
+clack history <channel> [--thread ts] [--limit n]
+clack post <channel> <text> [--thread ts]
+clack react <channel> <ts> <emoji>
+clack file <file-id> [--out path]
+clack whoami
+```
+
+`stream` prints DMs and messages that mention you as they arrive. With `--window` it
+groups them by conversation and prints a batch once a conversation has been quiet for
+15 to 20 seconds, or for the range given, such as `--window 5s-1m`. `history` prints the
+newest messages in a conversation or thread. `<channel>` is a channel ID, `#name`, or a
+user ID for their DM.
+
+A message with attached files lists them in `files`:
+
+```
+{"channel":"D0123456789","channel_name":"Arthur Dent","kind":"dm","user":"U0123456789","user_name":"Arthur Dent","ts":"1700000000.000100","text":"","files":[{"id":"F0B12CD34EF","name":"screenshot.png","mimetype":"image/png"}],"permalink":"https://example.slack.com/archives/D0123456789/p1700000000000100"}
+```
+
+`clack file` downloads one of them with your token and prints where it saved it:
+
+```
+{"id":"F0B12CD34EF","name":"screenshot.png","mimetype":"image/png","path":"/tmp/clack-files/F0B12CD34EF/screenshot.png"}
+```
+
+Without `--out` the file goes to `clack-files/<file-id>/<name>` in the system temp
+directory. `--out` takes a file path, or a directory to save into under the file's name.
+Downloading needs the `files:read` scope, which the manifest includes.

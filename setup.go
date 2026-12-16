@@ -86,6 +86,7 @@ type app struct {
 	dir   string
 	quit  func()
 	debug bool
+	hub   *hub
 
 	trafficLights bool
 	appMenu       bool
@@ -306,7 +307,10 @@ func (a *app) open(t settings) (*chat.Store, context.CancelFunc, error) {
 	}
 	backend := slackapi.New(t.UserToken, t.AppToken)
 	backend.Debug = a.debug
-	store := chat.NewStore(backend, a.dir)
+	f := newFeed(backend, a.hub.publish)
+	f.active = a.hub.active
+	store := chat.NewStore(tapped{backend, f.tap}, a.dir)
+	f.names.store = store
 	ctx, stop := context.WithCancel(context.Background())
 	started := make(chan error, 1)
 	go func() { started <- store.Start(ctx) }()
@@ -316,6 +320,7 @@ func (a *app) open(t settings) (*chat.Store, context.CancelFunc, error) {
 			stop()
 			return nil, nil, err
 		}
+		go f.run(ctx)
 		return store, stop, nil
 	case <-time.After(connectTimeout):
 		stop()

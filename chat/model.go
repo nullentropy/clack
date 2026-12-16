@@ -38,6 +38,7 @@ type User struct {
 	Status      string
 	StatusEmoji string    // slack name, such as ":palm_tree:"
 	StatusUntil time.Time // when slack clears the status, zero for never
+	Bot         bool
 }
 
 func (u User) StatusLine(now time.Time) string {
@@ -86,6 +87,7 @@ type Message struct {
 
 	System  bool // joins, leaves and other events that aren't messages
 	Pending bool
+	Bot     bool // false for a person posting through an app
 	Huddle  Huddle
 
 	ReplyUsers []string

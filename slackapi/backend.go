@@ -33,6 +33,7 @@ type Backend struct {
 	apiURL  string
 	Debug   bool
 	self    string
+	url     string
 	handles map[string]string // handle to ID, for reading group DM names
 
 	mu   sync.Mutex
@@ -57,7 +58,7 @@ func (b *Backend) Bootstrap(ctx context.Context) (chat.Snapshot, error) {
 	if err != nil {
 		return chat.Snapshot{}, fmt.Errorf("users.list: %w", err)
 	}
-	b.self = auth.UserID
+	b.self, b.url = auth.UserID, auth.URL
 	b.handles = make(map[string]string, len(members))
 	users := make([]chat.User, 0, len(members))
 	for _, u := range members {
@@ -68,24 +69,9 @@ func (b *Backend) Bootstrap(ctx context.Context) (chat.Snapshot, error) {
 		users = append(users, user(u))
 	}
 
-	var channels []chat.Channel
-	params := &slack.GetConversationsForUserParameters{
-		Types:           []string{"public_channel", "private_channel", "mpim", "im"},
-		Limit:           200,
-		ExcludeArchived: true,
-	}
-	for {
-		page, cursor, err := b.api.GetConversationsForUserContext(ctx, params)
-		if err != nil {
-			return chat.Snapshot{}, fmt.Errorf("users.conversations: %w", err)
-		}
-		for _, c := range page {
-			channels = append(channels, b.channel(c))
-		}
-		if cursor == "" {
-			break
-		}
-		params.Cursor = cursor
+	channels, err := b.conversations(ctx)
+	if err != nil {
+		return chat.Snapshot{}, err
 	}
 	snap := chat.Snapshot{Team: auth.Team, TeamID: auth.TeamID, Self: auth.UserID, Users: users, Channels: channels}
 	snap.Groups, snap.GroupsUnavailable = b.groups(ctx)
@@ -95,6 +81,64 @@ func (b *Backend) Bootstrap(ctx context.Context) (chat.Snapshot, error) {
 		log.Printf("users.getPresence: %v", err)
 	}
 	return snap, nil
+}
+
+func (b *Backend) conversations(ctx context.Context) ([]chat.Channel, error) {
+	var channels []chat.Channel
+	params := &slack.GetConversationsForUserParameters{
+		Types:           []string{"public_channel", "private_channel", "mpim", "im"},
+		Limit:           200,
+		ExcludeArchived: true,
+	}
+	for {
+		page, cursor, err := b.api.GetConversationsForUserContext(ctx, params)
+		if err != nil {
+			return nil, fmt.Errorf("users.conversations: %w", err)
+		}
+		for _, c := range page {
+			channels = append(channels, b.channel(c))
+		}
+		if cursor == "" {
+			return channels, nil
+		}
+		params.Cursor = cursor
+	}
+}
+
+func (b *Backend) Whoami(ctx context.Context) (user, team string, err error) {
+	auth, err := b.api.AuthTestContext(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("auth.test: %w", err)
+	}
+	b.self, b.url = auth.UserID, auth.URL
+	return auth.UserID, auth.Team, nil
+}
+
+func (b *Backend) TeamURL() string { return b.url }
+
+func (b *Backend) UserInfo(ctx context.Context, id string) (chat.User, error) {
+	var u *slack.User
+	err := retry(ctx, func() (err error) {
+		u, err = b.api.GetUserInfoContext(ctx, id)
+		return err
+	})
+	if err != nil {
+		return chat.User{}, fmt.Errorf("users.info: %w", err)
+	}
+	return user(*u), nil
+}
+
+func (b *Backend) Find(ctx context.Context, name string) (chat.Channel, error) {
+	all, err := b.conversations(ctx)
+	if err != nil {
+		return chat.Channel{}, err
+	}
+	for _, c := range all {
+		if c.Name == name {
+			return c, nil
+		}
+	}
+	return chat.Channel{}, fmt.Errorf("you aren't in a conversation called #%s", name)
 }
 
 func (b *Backend) groups(ctx context.Context) ([]chat.UserGroup, bool) {
@@ -120,6 +164,7 @@ func user(u slack.User) chat.User {
 	out := chat.User{
 		ID: u.ID, Name: u.Name, RealName: cmp.Or(u.Profile.DisplayName, u.RealName), Avatar: u.Profile.Image72,
 		Status: u.Profile.StatusText, StatusEmoji: u.Profile.StatusEmoji,
+		Bot: u.IsBot || u.ID == "USLACKBOT",
 	}
 	if u.Profile.StatusExpiration > 0 {
 		out.StatusUntil = time.Unix(int64(u.Profile.StatusExpiration), 0)
@@ -129,7 +174,7 @@ func user(u slack.User) chat.User {
 
 // slackUser copies only the fields that user reads.
 func slackUser(u slackevents.User) slack.User {
-	return slack.User{ID: u.ID, Name: u.Name, RealName: u.RealName, Profile: slack.UserProfile{
+	return slack.User{ID: u.ID, Name: u.Name, RealName: u.RealName, IsBot: u.IsBot, Profile: slack.UserProfile{
 		DisplayName: u.Profile.DisplayName, Image72: u.Profile.Image72,
 		StatusText: u.Profile.StatusText, StatusEmoji: u.Profile.StatusEmoji, StatusExpiration: u.Profile.StatusExpiration,
 	}}
@@ -255,7 +300,11 @@ func (b *Backend) OpenDM(ctx context.Context, user string) (chat.Channel, error)
 }
 
 func (b *Backend) History(ctx context.Context, channel string) ([]chat.Message, error) {
-	resp, err := b.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: channel, Limit: 100})
+	return b.Latest(ctx, channel, 100)
+}
+
+func (b *Backend) Latest(ctx context.Context, channel string, n int) ([]chat.Message, error) {
+	resp, err := b.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: channel, Limit: n})
 	if err != nil {
 		return nil, fmt.Errorf("conversations.history: %w", err)
 	}
@@ -384,6 +433,7 @@ func (b *Backend) message(ctx context.Context, m slack.Msg) chat.Message {
 		Tables:      tables(m.Blocks),
 		Reactions:   reactions(m.Reactions),
 		ReplyUsers:  m.ReplyUsers,
+		Bot:         m.SubType == "bot_message" || m.User == "",
 		Huddle:      huddleOf(m.SubType),
 	}
 }
@@ -688,6 +738,18 @@ func (b *Backend) call(ctx context.Context, method string, form url.Values, out 
 		}
 		return out.Err()
 	})
+}
+
+func (b *Backend) FileInfo(ctx context.Context, id string) (chat.File, error) {
+	var f *slack.File
+	err := retry(ctx, func() (err error) {
+		f, _, _, err = b.api.GetFileInfoContext(ctx, id, 0, 0)
+		return err
+	})
+	if err != nil {
+		return chat.File{}, fmt.Errorf("files.info: %w", err)
+	}
+	return files([]slack.File{*f})[0], nil
 }
 
 func (b *Backend) Download(ctx context.Context, url string, w io.Writer) error {
