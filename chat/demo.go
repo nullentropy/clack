@@ -288,17 +288,60 @@ func (d *Demo) Members(ctx context.Context, channel string) ([]string, error) {
 	return ids, nil
 }
 
-func (d *Demo) Search(_ context.Context, query string) ([]Hit, error) {
+func (d *Demo) Search(_ context.Context, query string, _ bool) ([]Hit, error) {
 	var hits []Hit
+	words := strings.Fields(strings.ToLower(query))
+	in := ""
+	words = slices.DeleteFunc(words, func(w string) bool {
+		if c, ok := strings.CutPrefix(w, "in:<#"); ok {
+			in = strings.ToUpper(strings.TrimSuffix(c, ">"))
+			return true
+		}
+		return false
+	})
+	matches := func(text string) bool {
+		for _, w := range words {
+			if !strings.Contains(strings.ToLower(text), w) {
+				return false
+			}
+		}
+		return len(words) > 0
+	}
 	for channel, lines := range demoHistory {
+		if in != "" && channel != in {
+			continue
+		}
 		for _, l := range lines {
-			if strings.Contains(strings.ToLower(l.text), strings.ToLower(query)) {
-				hits = append(hits, Hit{Channel: channel, Msg: d.message(l)})
+			parent := d.message(l)
+			if matches(l.text) {
+				hits = append(hits, Hit{Channel: channel, Msg: parent})
+			}
+			for _, r := range demoReplies[channel][l.ago] {
+				if matches(r.text) {
+					m := d.message(r)
+					m.ThreadTS = parent.TS
+					hits = append(hits, Hit{Channel: channel, Thread: parent.TS, Msg: m})
+				}
 			}
 		}
 	}
 	slices.SortFunc(hits, func(a, b Hit) int { return strings.Compare(string(b.Msg.TS), string(a.Msg.TS)) })
 	return hits, nil
+}
+
+func (d *Demo) Around(ctx context.Context, channel string, _ TS, _, _ int) ([]Message, bool, error) {
+	msgs, err := d.History(ctx, channel)
+	return msgs, true, err
+}
+
+func (d *Demo) Browse(context.Context) ([]Channel, error) {
+	var out []Channel
+	for _, c := range slices.Concat(demoChannels, demoDirectory) {
+		if c.Kind == Public {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (d *Demo) SetAway(context.Context, bool) error { return nil }

@@ -30,6 +30,13 @@ func (sc *screen) menus() []caution.Menu {
 	}
 	return []caution.Menu{
 		{Title: "clack", App: true, Items: app},
+		{Title: "Edit", Items: []caution.MenuItem{
+			{Title: "Find…", Shortcut: "cmd+f", OnPick: sc.onChat((*window).showFind)},
+			{Title: "Find Next", Shortcut: "cmd+g", OnPick: sc.onChat(func(w *window) { w.findStep(+1) })},
+			{Title: "Find Previous", Shortcut: "cmd+shift+g", OnPick: sc.onChat(func(w *window) { w.findStep(-1) })},
+			{Sep: true},
+			{Title: "Search Messages…", OnPick: sc.onChat(func(w *window) { w.showSearch("") })},
+		}},
 		{Title: "Go", Items: sc.goItems()},
 		{Title: "View", Items: sc.viewItems()},
 		{Title: "Status", Items: sc.statusItems()},

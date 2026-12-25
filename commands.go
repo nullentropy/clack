@@ -26,7 +26,7 @@ const helpText = `COMMANDS
   s/old/new/             edit your last message
   /topic text, /t        set the topic; bare shows it
   /who, /names           list members in the status buffer
-  /search terms, /s      Slack search, hits in the status buffer
+  /search terms, /s      search Slack, results in a panel
   /react +1, /r          react to the newest message
   /mute name             hide someone's messages in this channel
   /mute -a name          hide them in every channel
@@ -60,7 +60,11 @@ KEYS
   Tab                    complete a name: gr → @Arthur Dent
   Alt+1…9, Cmd+1…9       open the Nth buffer
   Alt+↑, Alt+↓           previous or next buffer
-  Cmd+K, Ctrl+K          quick switcher; ↑ ↓ to pick, Enter to open
+  Cmd+K, Ctrl+K          jump to a conversation or person, join a channel,
+                         or search messages; ↑ ↓ to pick, Enter to open
+  Cmd+F                  find in this conversation, Ctrl+F off macOS;
+                         Enter or ↑ for older, Shift+Enter or ↓ for newer
+  Cmd+G, Cmd+Shift+G     older or newer match
   Cmd+Shift+H            /huddle; Ctrl+Shift+H off macOS
   Cmd+,                  settings, on macOS
   Cmd+V                  with an image copied, upload it
@@ -68,6 +72,7 @@ KEYS
 
 MOUSE
   reply count            open the thread
+  search result          show it in its conversation
   image                  full size
   link, #channel         open it
   join the huddle        open the huddle in your browser
@@ -105,7 +110,7 @@ func (w *window) command(to target, text string) bool {
 	case "who", "names":
 		w.who(to.channel)
 	case "search", "s":
-		w.search(arg)
+		w.showSearch(arg)
 	case "react", "r":
 		w.react(to, arg)
 	case "theme":
@@ -421,39 +426,6 @@ func (w *window) react(to target, name string) {
 		if err := w.store.React(context.Background(), to.channel, m.TS, name); err != nil {
 			w.s.Update(func() { w.notice("react failed: " + err.Error()) })
 		}
-	}()
-}
-
-func (w *window) search(query string) {
-	if query == "" {
-		w.notice("usage: /search terms, with Slack's modifiers such as in:#general or from:@Arthur")
-		return
-	}
-	w.notice("searching for " + query + "…")
-	go func() {
-		hits, err := w.store.Search(context.Background(), query)
-		w.s.Update(func() {
-			if err != nil {
-				w.notice("search failed: " + err.Error())
-				return
-			}
-			w.renderStatus()
-			now := chat.TSFromTime(time.Now())
-			entries := []statusEntry{{at: now, msg: chat.Message{TS: now, Username: noteNick,
-				Text: fmt.Sprintf("search %q: %d %s", query, len(hits), plural(len(hits), "hit", "hits"))}}}
-			for _, h := range hits {
-				msg := h.Msg
-				if c, ok := w.store.Channel(h.Channel); ok {
-					msg.Text = w.channelLabel(c) + ": " + msg.Text
-				}
-				to := h.Channel
-				if _, ok := w.store.Channel(to); !ok {
-					to = "" // not a conversation the user is in
-				}
-				entries = append(entries, statusEntry{at: now, msg: msg, channel: to})
-			}
-			w.addStatus(entries...)
-		})
 	}()
 }
 

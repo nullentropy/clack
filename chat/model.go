@@ -155,8 +155,12 @@ func (f File) IsImage() bool { return strings.HasPrefix(f.Mime, "image/") && f.T
 func (m Message) IsReply() bool { return m.ThreadTS != "" && m.ThreadTS != m.TS }
 
 type Hit struct {
-	Channel string
-	Msg     Message
+	Channel     string
+	ChannelName string // slack's name for it, for conversations the user isn't in
+	Thread      TS     // the parent's TS when the hit is a thread reply
+	Permalink   string
+	Words       []string // the words slack matched in Msg.Text, stems included, when it marks them
+	Msg         Message
 }
 
 type Snapshot struct {
@@ -247,8 +251,13 @@ type Backend interface {
 	Edit(ctx context.Context, channel string, ts TS, text string) error
 	React(ctx context.Context, channel string, ts TS, name string) error
 	Members(ctx context.Context, channel string) ([]string, error)
-	// Search returns the best matches first.
-	Search(ctx context.Context, query string) ([]Hit, error)
+	// Search returns the best matches first, or the newest first when byTime is set.
+	Search(ctx context.Context, query string, byTime bool) ([]Hit, error)
+	// Around returns ts with up to before older and after newer messages,
+	// oldest first. latest is set when nothing newer was left out.
+	Around(ctx context.Context, channel string, ts TS, before, after int) (msgs []Message, latest bool, err error)
+	// Browse returns the workspace's public channels.
+	Browse(ctx context.Context) ([]Channel, error)
 	SetTopic(ctx context.Context, channel, topic string) error
 	// SetAway(false) returns the user to automatic presence.
 	SetAway(ctx context.Context, away bool) error

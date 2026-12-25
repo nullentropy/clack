@@ -910,8 +910,43 @@ func (s *Store) Members(ctx context.Context, channel string) ([]string, error) {
 	return s.backend.Members(ctx, channel)
 }
 
-func (s *Store) Search(ctx context.Context, query string) ([]Hit, error) {
-	return s.backend.Search(ctx, query)
+func (s *Store) Search(ctx context.Context, query string, byTime bool) ([]Hit, error) {
+	return s.backend.Search(ctx, query, byTime)
+}
+
+func (s *Store) Browse(ctx context.Context) ([]Channel, error) {
+	return s.backend.Browse(ctx)
+}
+
+const (
+	aroundBefore = 20
+	aroundAfter  = 100
+)
+
+// Around fetches the messages around ts. When they join up with the loaded
+// history they go into the timeline and Around returns nil. Otherwise they
+// are returned to show on their own, so the timeline never has a hole.
+func (s *Store) Around(ctx context.Context, channel string, ts TS) ([]Message, error) {
+	msgs, latest, err := s.backend.Around(ctx, channel, ts, aroundBefore, aroundAfter)
+	if err != nil {
+		return nil, err
+	}
+	msgs = slices.DeleteFunc(msgs, func(m Message) bool { return m.IsReply() && !m.Broadcast })
+	s.mu.Lock()
+	s.index(msgs...)
+	tl := s.timeline[channel]
+	joins := latest || len(tl) > 0 && len(msgs) > 0 && msgs[len(msgs)-1].TS >= tl[0].TS
+	if !joins || len(tl)+len(msgs) > maxTimeline {
+		s.mu.Unlock()
+		return msgs, nil
+	}
+	s.timeline[channel] = merge(tl, msgs)
+	subs := s.subscribers()
+	s.mu.Unlock()
+	for _, fn := range subs {
+		fn(Change{Channel: channel})
+	}
+	return nil, nil
 }
 
 func (s *Store) SetTopic(ctx context.Context, channel, topic string) error {

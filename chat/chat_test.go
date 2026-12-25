@@ -61,6 +61,8 @@ type fakeBackend struct {
 	awayErr     error
 	send        func(text string) (TS, error) // nil posts straight away
 	listen      func(ctx context.Context, emit func(Event)) error
+	around      []Message
+	latest      bool
 }
 
 func (f *fakeBackend) Send(_ context.Context, _ string, _ TS, text string) (TS, error) {
@@ -93,9 +95,16 @@ func (f *fakeBackend) Replies(context.Context, string, TS) ([]Message, error) {
 func (f *fakeBackend) Edit(context.Context, string, TS, string) error    { return nil }
 func (f *fakeBackend) React(context.Context, string, TS, string) error   { return nil }
 func (f *fakeBackend) Members(context.Context, string) ([]string, error) { return nil, nil }
-func (f *fakeBackend) Search(context.Context, string) ([]Hit, error)     { return nil, nil }
 func (f *fakeBackend) SetTopic(context.Context, string, string) error    { return nil }
 func (f *fakeBackend) SetStatus(context.Context, string) error           { return nil }
+
+func (f *fakeBackend) Search(context.Context, string, bool) ([]Hit, error) { return nil, nil }
+func (f *fakeBackend) Browse(context.Context) ([]Channel, error)           { return nil, nil }
+func (f *fakeBackend) Around(context.Context, string, TS, int, int) ([]Message, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.around), f.latest, nil
+}
 
 func (f *fakeBackend) SetAway(_ context.Context, away bool) error {
 	if f.presence != nil {
@@ -498,7 +507,7 @@ func TestDemoSearchAndMembers(t *testing.T) {
 	if _, err := d.Bootstrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := d.Search(context.Background(), "BENCHMARKS")
+	hits, err := d.Search(context.Background(), "BENCHMARKS", false)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("search: %v, %v; want the drive message", hits, err)
 	}
@@ -964,3 +973,29 @@ func TestRefusedSendDisappears(t *testing.T) {
 		t.Fatalf("timeline = %+v, want empty", msgs)
 	}
 }
+
+func TestAround(t *testing.T) {
+	f := &fakeBackend{history: []Message{{TS: "300.0", User: "U1"}, {TS: "400.0", User: "U1"}}}
+	s, changes := startStore(t, f)
+	s.Load(context.Background(), "C1")
+	<-changes
+
+	f.around = []Message{{TS: "100.0", User: "U1"}, {TS: "150.0", ThreadTS: "100.0", User: "U1"}, {TS: "200.0", User: "U1"}}
+	far, err := s.Around(context.Background(), "C1", "100.0")
+	if err != nil || len(far) != 2 {
+		t.Fatalf("a gap before the loaded history: got %v, %v; want the two top-level messages back", tsList(far), err)
+	}
+	if msgs, _ := s.Timeline("C1"); len(msgs) != 2 {
+		t.Fatalf("the timeline took messages with a gap: %v", tsList(msgs))
+	}
+
+	f.around = append(f.around, Message{TS: "300.0", User: "U1"})
+	if far, err := s.Around(context.Background(), "C1", "100.0"); err != nil || far != nil {
+		t.Fatalf("messages that reach the loaded history: got %v, %v; want them merged", tsList(far), err)
+	}
+	if got := tsList(must(s.Timeline("C1"))); !slices.Equal(got, []TS{"100.0", "200.0", "300.0", "400.0"}) {
+		t.Fatalf("timeline = %v", got)
+	}
+}
+
+func must[T any](v T, _ bool) T { return v }

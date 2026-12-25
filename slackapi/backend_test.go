@@ -405,3 +405,21 @@ func TestTablesKeepTheirCells(t *testing.T) {
 		t.Errorf("message = %+v, want text and tables %+v", got, want)
 	}
 }
+
+func TestPermalinkThread(t *testing.T) {
+	for link, want := range map[string]chat.TS{
+		"https://x.slack.com/archives/C1/p1700000000000200?thread_ts=1700000000.000100&cid=C1": "1700000000.000100",
+		"https://x.slack.com/archives/C1/p1700000000000100":                                    "",
+	} {
+		if got := permalinkThread(link); got != want {
+			t.Errorf("%s: got %q, want %q", link, got, want)
+		}
+	}
+}
+
+func TestHighlighted(t *testing.T) {
+	words, plain := highlighted("\ue000Deployed\ue001 it, then \ue000deployed\ue001 the \ue000deploy\ue001 again")
+	if strings.Join(words, ",") != "deployed,deploy" || plain != "Deployed it, then deployed the deploy again" {
+		t.Fatalf("got %q, %q", words, plain)
+	}
+}

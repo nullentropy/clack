@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -88,6 +89,15 @@ type window struct {
 	threadLog      *logView
 	threadComposer *caution.TextFieldNode
 
+	main       *caution.DockNode
+	over       *caution.PanelNode // the timeline's scroll, and what floats over it
+	find       *finder
+	results    *results
+	threadBack *caution.ButtonNode
+	far        *farView // a stretch of older history shown in place of the timeline
+	farBar     *caution.PanelNode
+	directory  []chat.Channel // public channels, while Jump to is open
+
 	overlay     *caution.DialogNode
 	fitOverlay  func(width, height float64)
 	dropHint    *caution.PanelNode
@@ -108,30 +118,35 @@ func newWindow(sc *screen, store *chat.Store) *window {
 	w.title = caution.Label("").FontSize(16).Weight(700)
 	w.status = caution.Label("").FontSize(12).Color("$inkFaint")
 	w.timeline = newLogView(nickWidth, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) caution.Node {
-		return w.messageRow(m, prev, nickW, true)
+		return w.messageRow(m, prev, nickW, true, w.timeline.findIn(m))
 	})
 	w.timeline.self = store.Self()
+	// room above the oldest message, so the find bar never covers it
+	w.timeline.col.Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(8 + findBarH)})
 
 	header := headerBar(
 		caution.VStack().Gap(2).Anchor(caution.A{Left: caution.Px(20), Right: caution.Px(20), CenterY: caution.Px(0)}).
 			Kids(w.title, w.status),
 	)
-	body := caution.Panel().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.timeline.col))
+	body := caution.Panel().Clips().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.timeline.col))
 	w.composer = w.mentionComposer("Message", body, func() string { return w.active }, w.drafted(w.composerKey),
 		func(text string) { w.submit(w.composer, w.composerTarget(), text) })
 	footer := caution.Panel().Dock("bottom").Height(60).Kids(w.composer)
 
 	w.threadChannel = caution.Label("").FontSize(12).Color("$inkFaint")
 	w.threadLog = newLogView(threadNick, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) caution.Node {
-		return w.messageRow(m, prev, nickW, false)
+		return w.messageRow(m, prev, nickW, false, w.threadLog.findIn(m))
 	})
 	threadBody := caution.Panel().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.threadLog.col))
+	w.threadBack = caution.Button("‹ Results").Height(26).Hidden(true).Anchor(caution.A{Right: caution.Px(84), CenterY: caution.Px(0)}).
+		OnClick(w.showResults)
 	w.threadComposer = w.mentionComposer("Reply", threadBody, func() string { return w.thread.channel }, w.drafted(func() target { return w.thread }),
 		func(text string) { w.submit(w.threadComposer, w.thread, text) })
 	w.threadView = caution.Panel().Kids(caution.Dock().Anchor(fill).Kids(
 		headerBar(
 			caution.VStack().Gap(2).Anchor(caution.A{Left: caution.Px(16), CenterY: caution.Px(0)}).Kids(
 				caution.Label("Thread").FontSize(16).Weight(700), w.threadChannel),
+			w.threadBack,
 			caution.Button("Close").Height(26).Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)}).
 				OnClick(w.closeThread),
 		),
@@ -139,8 +154,14 @@ func newWindow(sc *screen, store *chat.Store) *window {
 		threadBody,
 	), caution.Panel().Width(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0), Bottom: caution.Px(0)}))
 
-	w.content = caution.HSplit().PinEnd().Pos(threadWidth).Min(360, 300).
-		Kids(caution.Dock().Kids(header, footer, body))
+	w.farBar = caution.Panel().Dock("bottom").Height(36).Kids(
+		caution.Panel().Height(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0)}),
+		caution.Label("Older messages").FontSize(12).Color("$inkFaint").Anchor(caution.A{Left: caution.Px(20), CenterY: caution.Px(0)}),
+		caution.Button("Jump to Latest").Height(24).Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)}).OnClick(w.toLatest),
+	)
+	w.over = body
+	w.main = caution.Dock().Kids(header, footer, body)
+	w.content = caution.HSplit().PinEnd().Pos(threadWidth).Min(360, 300).Kids(w.main)
 	w.threadW = threadWidth
 	w.content.OnResize(func(pos float64) { w.threadW = pos; w.content.Pos(pos) })
 
@@ -255,6 +276,11 @@ func (w *window) open(id string) {
 	}
 	if id != w.active {
 		w.composer.SetValueNow(w.drafts[target{channel: id}])
+		w.dropFar()
+		w.timeline.spot = ""
+		if w.find != nil {
+			w.closeFind()
+		}
 	}
 	w.store.SetLast(id)
 	w.store.Activity()
@@ -358,9 +384,11 @@ func (w *window) userNames(ids []string) []string {
 	return names
 }
 
-func (w *window) body(runs []chat.Run, color string) []caution.Node {
+// body marks what find matches, the first match strongest, as Mac find does.
+func (w *window) body(runs []chat.Run, color string, find *regexp.Regexp) []caution.Node {
 	var nodes []caution.Node
 	var spans []caution.Span
+	found := false
 	flush := func() {
 		if len(spans) > 0 {
 			nodes = append(nodes, w.richText(spans, color))
@@ -370,18 +398,40 @@ func (w *window) body(runs []chat.Run, color string) []caution.Node {
 	for _, r := range runs {
 		if r.Pre {
 			flush()
-			nodes = append(nodes, caution.HStack().Gap(8).Align("stretch").Kids(
-				caution.Panel().Width(3).Bg("$code"),
-				caution.Label(r.Text).Mono().FontSize(fontSize).Color("$ink").Wrap().Selectable().Grow(1)))
+			var text caution.Node = caution.Label(r.Text).Mono().FontSize(fontSize).Color("$ink").Wrap().Selectable().Grow(1)
+			if find != nil && find.MatchString(r.Text) {
+				text = w.richText(w.findSpans(chat.Run{Text: r.Text}, find, &found), "$ink").Grow(1)
+			}
+			nodes = append(nodes, caution.HStack().Gap(8).Align("stretch").Kids(caution.Panel().Width(3).Bg("$code"), text))
 			continue
 		}
-		spans = append(spans, w.span(r))
+		spans = append(spans, w.findSpans(r, find, &found)...)
 	}
 	flush()
 	if len(nodes) == 0 {
 		nodes = append(nodes, w.richText([]caution.Span{{Text: "", Mono: true}}, color))
 	}
 	return nodes
+}
+
+func (w *window) findSpans(r chat.Run, find *regexp.Regexp, found *bool) []caution.Span {
+	if find == nil {
+		return []caution.Span{w.span(r)}
+	}
+	var out []caution.Span
+	for _, p := range findPieces(r.Text, find) {
+		piece := r
+		piece.Text = p.text
+		sp := w.span(piece)
+		switch {
+		case p.match && !*found:
+			sp.Bg, sp.Color, *found = "$findNow", "$findNowInk", true
+		case p.match:
+			sp.Bg = "$find"
+		}
+		out = append(out, sp)
+	}
+	return out
 }
 
 func (w *window) richText(spans []caution.Span, color string) *caution.RichTextNode {
@@ -539,7 +589,12 @@ func (w *window) openThread(channel string, ts chat.TS) {
 	if t := (target{channel, ts}); t != w.thread {
 		w.threadComposer.SetValueNow(w.drafts[t])
 		w.thread = t
+		w.threadLog.spot = ""
 	}
+	if w.results != nil {
+		w.results.pane.Remove()
+	}
+	w.threadBack.Hidden(w.results == nil)
 	if c, ok := w.store.Channel(channel); ok {
 		w.threadChannel.SetText(w.channelLabel(c))
 	}
@@ -688,6 +743,10 @@ func (w *window) renderTimeline() *caution.StackNode {
 	if w.active == statusKey {
 		return w.renderStatusBuffer()
 	}
+	if w.far != nil && w.far.channel == w.active {
+		w.timeline.newSince = ""
+		return w.timeline.sync("far|"+w.active, w.far.msgs, "")
+	}
 	msgs, _ := w.store.Timeline(w.active)
 	if lines := w.local[w.active]; len(lines) > 0 {
 		msgs = slices.SortedStableFunc(slices.Values(append(msgs, lines...)), func(a, b chat.Message) int { return cmp.Compare(a.TS, b.TS) })
@@ -738,6 +797,11 @@ type logView struct {
 	newSince       chat.TS
 	self           string
 	markAt         int // index of the message under the rule, -1 before it's placed, or markDropped
+	spot           chat.TS
+	find           *regexp.Regexp // what to mark in the spot's text
+	reveal         bool           // scroll to spot once its row is built
+	under          float64        // the height of a bar floating over the top
+	spotReach      *caution.PanelNode
 }
 
 const markDropped = -2
@@ -824,8 +888,39 @@ func (v *logView) add(msgs []chat.Message, from int) *caution.StackNode {
 		last = caution.VStack().Gap(0).Align("stretch").Kids(v.fill(msgs, i)...)
 		v.col.Add(last)
 		v.slots = append(v.slots, last)
+		if v.reveal && msgs[i].TS == v.spot {
+			v.revealSpot()
+		}
 	}
 	return last
+}
+
+// setSpot marks find's matches in the message at ts, scrolling to it now or
+// once it loads.
+func (v *logView) setSpot(ts chat.TS, find *regexp.Regexp) {
+	old := v.spot
+	v.spot, v.find, v.reveal = ts, find, ts != ""
+	for i, m := range v.shown {
+		if m.TS != old && m.TS != ts {
+			continue
+		}
+		v.slots[i].Clear().Kids(v.fill(v.shown, i)...)
+		if m.TS == ts && ts != "" {
+			v.revealSpot()
+		}
+	}
+}
+
+func (v *logView) findIn(m chat.Message) *regexp.Regexp {
+	if v.spot != "" && m.TS == v.spot {
+		return v.find
+	}
+	return nil
+}
+
+func (v *logView) revealSpot() {
+	v.spotReach.Reveal()
+	v.reveal = false
 }
 
 func (v *logView) fill(msgs []chat.Message, i int) []caution.Node {
@@ -836,7 +931,14 @@ func (v *logView) fill(msgs []chat.Message, i int) []caution.Node {
 	if i == v.markAt {
 		kids = append(kids, newMarker())
 	}
-	return append(kids, v.row(msgs[i], v.prev(msgs, i), v.nickW))
+	row := v.row(msgs[i], v.prev(msgs, i), v.nickW)
+	if v.spot != "" && msgs[i].TS == v.spot {
+		row.Base().Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0)})
+		// revealing this, which reaches up behind any floating bar, keeps the row itself in sight
+		v.spotReach = caution.Panel().Width(1).Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(-v.under), Bottom: caution.Px(0)})
+		row = caution.Panel().Kids(v.spotReach, row)
+	}
+	return append(kids, row)
 }
 
 func (v *logView) prev(msgs []chat.Message, i int) *chat.Message {
@@ -863,7 +965,7 @@ func (w *window) nickName(m chat.Message) string {
 	return m.Username
 }
 
-func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, replies bool) *caution.StackNode {
+func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, replies bool, find *regexp.Regexp) *caution.StackNode {
 	grouped := prev != nil && !prev.System && !m.System && prev.User == m.User && prev.Username == m.Username &&
 		m.TS.Time().Sub(prev.TS.Time()) < groupWindow
 
@@ -898,7 +1000,7 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 		runs[0].Text = strings.TrimPrefix(runs[0].Text, "@") // "@Arthur has joined the channel" reads as IRC's "arthur has joined"
 	}
 	if len(runs) > 0 || len(m.Files) == 0 && len(m.Attachments) == 0 && len(m.Tables) == 0 {
-		lines = append(lines, w.body(runs, color)...)
+		lines = append(lines, w.body(runs, color, find)...)
 	}
 	for _, u := range chat.HiddenURLs(m.Text) {
 		lines = append(lines, w.linkLine(u))
@@ -990,11 +1092,11 @@ func (w *window) card(a chat.Attachment) *caution.StackNode {
 	}
 	card := caution.HStack().Gap(8).Align("stretch").Kids(
 		caution.Panel().Width(3).Bg(bar),
-		caution.VStack().Gap(2).Align("stretch").Grow(1).Kids(w.body(runs, "$ink")...))
+		caution.VStack().Gap(2).Align("stretch").Grow(1).Kids(w.body(runs, "$ink", nil)...))
 	if a.Pretext == "" {
 		return card
 	}
-	return caution.VStack().Gap(2).Align("stretch").Kids(append(w.body(chat.Format(a.Pretext, w.userName, w.channelName), "$ink"), card)...)
+	return caution.VStack().Gap(2).Align("stretch").Kids(append(w.body(chat.Format(a.Pretext, w.userName, w.channelName), "$ink", nil), card)...)
 }
 
 const tableCellChars = 40

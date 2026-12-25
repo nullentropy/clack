@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -263,6 +264,25 @@ func (b *Backend) ReadCursor(ctx context.Context, channel string) (chat.TS, erro
 }
 
 func (b *Backend) Join(ctx context.Context, name string) (chat.Channel, error) {
+	all, err := b.Browse(ctx)
+	if err != nil {
+		return chat.Channel{}, err
+	}
+	for _, c := range all {
+		if c.Name != name {
+			continue
+		}
+		joined, _, _, err := b.api.JoinConversationContext(ctx, c.ID)
+		if err != nil {
+			return chat.Channel{}, fmt.Errorf("conversations.join: %w", err)
+		}
+		return b.channel(*joined), nil
+	}
+	return chat.Channel{}, fmt.Errorf("no public channel called #%s", name)
+}
+
+func (b *Backend) Browse(ctx context.Context) ([]chat.Channel, error) {
+	var out []chat.Channel
 	params := &slack.GetConversationsParameters{Types: []string{"public_channel"}, ExcludeArchived: true, Limit: 1000}
 	for {
 		var page []slack.Channel
@@ -272,20 +292,13 @@ func (b *Backend) Join(ctx context.Context, name string) (chat.Channel, error) {
 			return err
 		})
 		if err != nil {
-			return chat.Channel{}, fmt.Errorf("conversations.list: %w", err)
+			return nil, fmt.Errorf("conversations.list: %w", err)
 		}
 		for _, c := range page {
-			if c.Name != name {
-				continue
-			}
-			joined, _, _, err := b.api.JoinConversationContext(ctx, c.ID)
-			if err != nil {
-				return chat.Channel{}, fmt.Errorf("conversations.join: %w", err)
-			}
-			return b.channel(*joined), nil
+			out = append(out, b.channel(c))
 		}
 		if cursor == "" {
-			return chat.Channel{}, fmt.Errorf("no public channel called #%s", name)
+			return out, nil
 		}
 		params.Cursor = cursor
 	}
@@ -380,23 +393,85 @@ func (b *Backend) Members(ctx context.Context, channel string) ([]string, error)
 	}
 }
 
-func (b *Backend) Search(ctx context.Context, query string) ([]chat.Hit, error) {
+func (b *Backend) Search(ctx context.Context, query string, byTime bool) ([]chat.Hit, error) {
 	params := slack.NewSearchParameters()
-	params.Count = searchHits
-	resp, err := b.api.SearchMessagesContext(ctx, query, params)
+	params.Count, params.Highlight = searchHits, true
+	if byTime {
+		params.Sort, params.SortDirection, params.Count = "timestamp", "desc", searchMax
+	}
+	var resp *slack.SearchMessages
+	err := retry(ctx, func() (err error) {
+		resp, err = b.api.SearchMessagesContext(ctx, query, params)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("search.messages: %w", err)
 	}
 	out := make([]chat.Hit, len(resp.Matches))
 	for i, m := range resp.Matches {
-		out[i] = chat.Hit{Channel: m.Channel.ID, Msg: chat.Message{
-			TS: chat.TS(m.Timestamp), User: m.User, Username: m.Username, Text: m.Text,
-		}}
+		words, text := highlighted(m.Text)
+		out[i] = chat.Hit{Channel: m.Channel.ID, ChannelName: m.Channel.Name, Thread: permalinkThread(m.Permalink), Permalink: m.Permalink,
+			Words: words, Msg: chat.Message{TS: chat.TS(m.Timestamp), User: m.User, Username: m.Username, Text: text}}
+		if out[i].Thread == out[i].Msg.TS {
+			out[i].Thread = ""
+		}
 	}
 	return out, nil
 }
 
-const searchHits = 20
+const (
+	searchHits = 50
+	searchMax  = 100 // as many as search.messages returns in one page
+)
+
+// highlighted takes out the marks slack puts around each word it matched,
+// and returns those words.
+func highlighted(text string) (words []string, plain string) {
+	parts := strings.Split(text, "\ue000")
+	for _, p := range parts[1:] {
+		if w, _, ok := strings.Cut(p, "\ue001"); ok && w != "" && !slices.Contains(words, strings.ToLower(w)) {
+			words = append(words, strings.ToLower(w))
+		}
+	}
+	return words, strings.NewReplacer("\ue000", "", "\ue001", "").Replace(text)
+}
+
+// permalinkThread reads the parent's TS from a reply's permalink, the only
+// place search.messages says a hit is in a thread.
+func permalinkThread(link string) chat.TS {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	return chat.TS(u.Query().Get("thread_ts"))
+}
+
+func (b *Backend) Around(ctx context.Context, channel string, ts chat.TS, before, after int) ([]chat.Message, bool, error) {
+	var older, newer *slack.GetConversationHistoryResponse
+	err := retry(ctx, func() (err error) {
+		older, err = b.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+			ChannelID: channel, Latest: string(ts), Inclusive: true, Limit: before + 1})
+		return err
+	})
+	if err == nil {
+		// with only oldest set, slack returns the messages just after it
+		err = retry(ctx, func() (err error) {
+			newer, err = b.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+				ChannelID: channel, Oldest: string(ts), Limit: after})
+			return err
+		})
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("conversations.history: %w", err)
+	}
+	all := append(newer.Messages, older.Messages...) // each newest first
+	out := make([]chat.Message, len(all))
+	for i, m := range all {
+		out[len(out)-1-i] = withRoot(b.message(ctx, m.Msg), m.Root)
+	}
+	b.huddleStates(ctx, channel, out)
+	return out, !newer.HasMore, nil
+}
 
 var systemSubtypes = map[string]bool{
 	"channel_topic": true, "group_topic": true,
