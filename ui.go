@@ -56,9 +56,9 @@ type window struct {
 
 	showing chan struct{}
 	closed  bool
-	parked  map[*caution.Node]parkedGIF
+	parked  map[*caution.ImageNode]parkedGIF
 
-	backdrop *caution.Node
+	backdrop *caution.PanelNode
 	backFrag string
 	shimmer  bool
 
@@ -75,23 +75,23 @@ type window struct {
 	shownTitle string
 	drafts     map[target]string
 	sidebar    *sidebar
-	title      *caution.Node
-	status     *caution.Node
+	title      *caution.LabelNode
+	status     *caution.LabelNode
 	timeline   *logView
-	composer   *caution.Node
-	root       *caution.Node
+	composer   *caution.TextFieldNode
+	root       *caution.PanelNode
 
 	thread         target // zero while no thread is open
-	content        *caution.Node
-	threadView     *caution.Node
-	threadChannel  *caution.Node
+	content        *caution.SplitNode
+	threadView     *caution.PanelNode
+	threadChannel  *caution.LabelNode
 	threadLog      *logView
-	threadComposer *caution.Node
+	threadComposer *caution.TextFieldNode
 
-	overlay     *caution.Node
+	overlay     *caution.DialogNode
 	fitOverlay  func(width, height float64)
-	dropHint    *caution.Node
-	toasts      *caution.Node
+	dropHint    *caution.PanelNode
+	toasts      *caution.StackNode
 	toastCorner string
 	threadW     float64
 }
@@ -107,7 +107,7 @@ func newWindow(sc *screen, store *chat.Store) *window {
 
 	w.title = caution.Label("").FontSize(16).Weight(700)
 	w.status = caution.Label("").FontSize(12).Color("$inkFaint")
-	w.timeline = newLogView(nickWidth, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) *caution.Node {
+	w.timeline = newLogView(nickWidth, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) caution.Node {
 		return w.messageRow(m, prev, nickW, true)
 	})
 	w.timeline.self = store.Self()
@@ -119,33 +119,33 @@ func newWindow(sc *screen, store *chat.Store) *window {
 	body := caution.Panel().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.timeline.col))
 	w.composer = w.mentionComposer("Message", body, func() string { return w.active }, w.drafted(w.composerKey),
 		func(text string) { w.submit(w.composer, w.composerTarget(), text) })
-	footer := caution.Panel().Dock("bottom").H(60).Kids(w.composer)
+	footer := caution.Panel().Dock("bottom").Height(60).Kids(w.composer)
 
 	w.threadChannel = caution.Label("").FontSize(12).Color("$inkFaint")
-	w.threadLog = newLogView(threadNick, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) *caution.Node {
+	w.threadLog = newLogView(threadNick, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) caution.Node {
 		return w.messageRow(m, prev, nickW, false)
 	})
 	threadBody := caution.Panel().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.threadLog.col))
 	w.threadComposer = w.mentionComposer("Reply", threadBody, func() string { return w.thread.channel }, w.drafted(func() target { return w.thread }),
 		func(text string) { w.submit(w.threadComposer, w.thread, text) })
-	w.threadView = caution.Panel().Kids(caution.DockPanel().Anchor(fill).Kids(
+	w.threadView = caution.Panel().Kids(caution.Dock().Anchor(fill).Kids(
 		headerBar(
 			caution.VStack().Gap(2).Anchor(caution.A{Left: caution.Px(16), CenterY: caution.Px(0)}).Kids(
 				caution.Label("Thread").FontSize(16).Weight(700), w.threadChannel),
-			caution.Button("Close").H(26).Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)}).
+			caution.Button("Close").Height(26).Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)}).
 				OnClick(w.closeThread),
 		),
-		caution.Panel().Dock("bottom").H(60).Kids(w.threadComposer),
+		caution.Panel().Dock("bottom").Height(60).Kids(w.threadComposer),
 		threadBody,
-	), caution.Panel().W(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0), Bottom: caution.Px(0)}))
+	), caution.Panel().Width(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0), Bottom: caution.Px(0)}))
 
-	w.content = caution.HSplit().SplitPinEnd().SplitPos(threadWidth).SplitMin(360, 300).
-		Kids(caution.DockPanel().Kids(header, footer, body))
+	w.content = caution.HSplit().PinEnd().Pos(threadWidth).Min(360, 300).
+		Kids(caution.Dock().Kids(header, footer, body))
 	w.threadW = threadWidth
-	w.content.OnSplitResize(func(pos float64) { w.threadW = pos; w.content.SplitPos(pos) })
+	w.content.OnResize(func(pos float64) { w.threadW = pos; w.content.Pos(pos) })
 
 	w.backdrop = caution.Panel()
-	w.root = caution.Panel().Kids(caution.HSplit().SplitPos(260).SplitMin(180, 360).Anchor(fill).Kids(
+	w.root = caution.Panel().Kids(caution.HSplit().Pos(260).Min(180, 360).Anchor(fill).Kids(
 		caution.Panel().Bg("$panelAlt").Kids(w.backdrop.Anchor(fill), w.sidebar.root.Anchor(fill)),
 		w.content,
 	))
@@ -188,9 +188,9 @@ func (w *window) close() {
 
 var fill = caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0), Bottom: caution.Px(0)}
 
-func headerBar(kids ...*caution.Node) *caution.Node {
-	return caution.Panel().Dock("top").H(56).WindowDrag().Kids(kids...).Kids(
-		caution.Panel().H(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Bottom: caution.Px(0)}),
+func headerBar(kids ...caution.Node) *caution.PanelNode {
+	return caution.Panel().Dock("top").Height(56).WindowDrag().Kids(kids...).Kids(
+		caution.Panel().Height(1).Bg("$edge").Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Bottom: caution.Px(0)}),
 	)
 }
 
@@ -319,7 +319,7 @@ func (w *window) drafted(key func() target) func(string) {
 	}
 }
 
-func (w *window) mentionComposer(placeholder string, host *caution.Node, channel func() string, input, submit func(string)) *caution.Node {
+func (w *window) mentionComposer(placeholder string, host *caution.PanelNode, channel func() string, input, submit func(string)) *caution.TextFieldNode {
 	field := caution.TextField("").Placeholder(placeholder).
 		Anchor(caution.A{Left: caution.Px(16), Right: caution.Px(16), Top: caution.Px(8)})
 	p := w.newMentionPopup(field, channel, host)
@@ -329,7 +329,7 @@ func (w *window) mentionComposer(placeholder string, host *caution.Node, channel
 		OnTab(p.onTab(w.onTab(field, channel)))
 }
 
-func (w *window) reactionLine(rs []chat.Reaction) *caution.Node {
+func (w *window) reactionLine(rs []chat.Reaction) *caution.StackNode {
 	row := caution.HStack().Gap(12)
 	for _, r := range rs {
 		color := "$inkDim"
@@ -358,8 +358,8 @@ func (w *window) userNames(ids []string) []string {
 	return names
 }
 
-func (w *window) body(runs []chat.Run, color string) []*caution.Node {
-	var nodes []*caution.Node
+func (w *window) body(runs []chat.Run, color string) []caution.Node {
+	var nodes []caution.Node
 	var spans []caution.Span
 	flush := func() {
 		if len(spans) > 0 {
@@ -371,8 +371,8 @@ func (w *window) body(runs []chat.Run, color string) []*caution.Node {
 		if r.Pre {
 			flush()
 			nodes = append(nodes, caution.HStack().Gap(8).Align("stretch").Kids(
-				caution.Panel().W(3).Bg("$code"),
-				caution.Label(r.Text).Mono().FontSize(fontSize).Color("$ink").Wrap().Selectable().Fill(1)))
+				caution.Panel().Width(3).Bg("$code"),
+				caution.Label(r.Text).Mono().FontSize(fontSize).Color("$ink").Wrap().Selectable().Grow(1)))
 			continue
 		}
 		spans = append(spans, w.span(r))
@@ -384,7 +384,7 @@ func (w *window) body(runs []chat.Run, color string) []*caution.Node {
 	return nodes
 }
 
-func (w *window) richText(spans []caution.Span, color string) *caution.Node {
+func (w *window) richText(spans []caution.Span, color string) *caution.RichTextNode {
 	return caution.RichText(spans...).FontSize(fontSize).Color(color).Selectable().OnSpanClick(w.spanClick)
 }
 
@@ -456,7 +456,7 @@ func (w *window) download(id string) {
 	}()
 }
 
-func (w *window) linkLine(u string) *caution.Node {
+func (w *window) linkLine(u string) *caution.RichTextNode {
 	return w.richText([]caution.Span{
 		{Text: "↗ ", Mono: true, Color: "$link", Action: "url:" + u},
 		{Text: u, Mono: true, Color: "$inkFaint", Action: "url:" + u},
@@ -490,7 +490,7 @@ func (w *window) typed(text string) {
 	}
 }
 
-func (w *window) submit(field *caution.Node, to target, text string) {
+func (w *window) submit(field *caution.TextFieldNode, to target, text string) {
 	if field == w.composer {
 		delete(w.drafts, w.composerKey())
 	} else {
@@ -588,7 +588,7 @@ func (w *window) setFX(cfg fxSettings, theme map[string]string, focused bool) {
 	}
 }
 
-func (w *window) renderThread() *caution.Node {
+func (w *window) renderThread() *caution.StackNode {
 	t := w.thread
 	w.store.MarkThreadRead(t.channel, t.thread)
 	return w.threadLog.sync(t.channel+"/"+string(t.thread), w.store.Thread(t.channel, t.thread), "Loading…")
@@ -684,7 +684,7 @@ func (w *window) renderStatus() {
 	w.status.SetText(line)
 }
 
-func (w *window) renderTimeline() *caution.Node {
+func (w *window) renderTimeline() *caution.StackNode {
 	if w.active == statusKey {
 		return w.renderStatusBuffer()
 	}
@@ -727,14 +727,14 @@ func (w *window) clear() {
 }
 
 type logView struct {
-	col            *caution.Node
-	row            func(m chat.Message, prev *chat.Message, nickW float64) *caution.Node
+	col            *caution.StackNode
+	row            func(m chat.Message, prev *chat.Message, nickW float64) caution.Node
 	nick           func(m chat.Message) string
 	nickW, maxNick float64
 	key            string
 	empty          string
 	shown          []chat.Message
-	slots          []*caution.Node
+	slots          []*caution.StackNode
 	newSince       chat.TS
 	self           string
 	markAt         int // index of the message under the rule, -1 before it's placed, or markDropped
@@ -742,13 +742,13 @@ type logView struct {
 
 const markDropped = -2
 
-func newLogView(maxNick float64, nick func(chat.Message) string, row func(m chat.Message, prev *chat.Message, nickW float64) *caution.Node) *logView {
+func newLogView(maxNick float64, nick func(chat.Message) string, row func(m chat.Message, prev *chat.Message, nickW float64) caution.Node) *logView {
 	col := caution.VStack().Gap(0).Align("stretch").NoFade().
 		Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(8)})
 	return &logView{col: col, row: row, nick: nick, maxNick: maxNick, markAt: -1}
 }
 
-func (v *logView) sync(key string, msgs []chat.Message, empty string) *caution.Node {
+func (v *logView) sync(key string, msgs []chat.Message, empty string) *caution.StackNode {
 	nickW := v.nickWidth(msgs)
 	if v.key == key && nickW <= v.nickW && v.dropFront(msgs) {
 		n := len(v.shown)
@@ -767,7 +767,7 @@ func (v *logView) sync(key string, msgs []chat.Message, empty string) *caution.N
 	v.key, v.empty, v.shown, v.slots, v.markAt, v.nickW = key, empty, slices.Clone(msgs), nil, -1, nickW
 	v.col.Clear()
 	if len(msgs) == 0 {
-		v.col.Add(caution.Panel().H(40).Kids(caution.Label(empty).Mono().FontSize(fontSize).Color("$inkFaint").
+		v.col.Add(caution.Panel().Height(40).Kids(caution.Label(empty).Mono().FontSize(fontSize).Color("$inkFaint").
 			Anchor(caution.A{Left: caution.Px(20), Right: caution.Px(20), CenterY: caution.Px(0)})))
 		return nil
 	}
@@ -815,20 +815,21 @@ func (v *logView) dropFront(msgs []chat.Message) bool {
 	return true
 }
 
-func (v *logView) add(msgs []chat.Message, from int) *caution.Node {
-	var last *caution.Node
+func (v *logView) add(msgs []chat.Message, from int) *caution.StackNode {
+	var last *caution.StackNode
 	for i := from; i < len(msgs); i++ {
 		if m := msgs[i]; v.newSince != "" && v.markAt == -1 && m.TS > v.newSince && m.User != v.self {
 			v.markAt = i
 		}
-		last = v.col.Add(caution.VStack().Gap(0).Align("stretch").Kids(v.fill(msgs, i)...))
+		last = caution.VStack().Gap(0).Align("stretch").Kids(v.fill(msgs, i)...)
+		v.col.Add(last)
 		v.slots = append(v.slots, last)
 	}
 	return last
 }
 
-func (v *logView) fill(msgs []chat.Message, i int) []*caution.Node {
-	var kids []*caution.Node
+func (v *logView) fill(msgs []chat.Message, i int) []caution.Node {
+	var kids []caution.Node
 	if prevOnScreen(msgs, i) == nil {
 		kids = append(kids, dayDivider(msgs[i].TS.Time()))
 	}
@@ -862,7 +863,7 @@ func (w *window) nickName(m chat.Message) string {
 	return m.Username
 }
 
-func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, replies bool) *caution.Node {
+func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, replies bool) *caution.StackNode {
 	grouped := prev != nil && !prev.System && !m.System && prev.User == m.User && prev.Username == m.Username &&
 		m.TS.Time().Sub(prev.TS.Time()) < groupWindow
 
@@ -870,7 +871,7 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 	if fit := int(nickW / monoAdvance); utf8.RuneCountInString(name) > fit {
 		name = string([]rune(name)[:fit-1]) + "…"
 	}
-	nick := caution.Panel().W(nickW).H(lineHeight)
+	nick := caution.Panel().Width(nickW).Height(lineHeight)
 	if !grouped {
 		color := nickColor(m.User + m.Username)
 		if m.User != "" && w.store.UserAway(m.User) {
@@ -884,7 +885,7 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 		nick.Kids(label)
 	}
 
-	var lines []*caution.Node
+	var lines []caution.Node
 	if replies && m.Broadcast {
 		lines = append(lines, w.broadcastLine(w.active, m))
 	}
@@ -926,29 +927,29 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 	}
 	if replies && m.Replies > 0 {
 		channel, ts := w.active, m.TS
-		lines = append(lines, caution.Panel().H(lineHeight).Kids(
+		lines = append(lines, caution.Panel().Height(lineHeight).Kids(
 			caution.Label(replyLine(m)).
 				Mono().FontSize(fontSize).Color(replyColor(m)).Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0)}),
-			caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { w.openThread(channel, ts) }),
+			caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { w.openThread(channel, ts) }),
 		))
 	}
 
 	return caution.HStack().Gap(8).Pad(1).Kids(
-		caution.Panel().W(8).H(1),
+		caution.Panel().Width(8).Height(1),
 		caution.Label(m.TS.Time().Format("15:04")).Mono().FontSize(fontSize).Color("$inkFaint"),
 		nick,
 		caution.Label("│").Mono().FontSize(fontSize).Color("$inkFaint"),
 		w.textColumn(m, lines),
-		caution.Panel().W(8).H(1),
+		caution.Panel().Width(8).Height(1),
 	).Tip(m.TS.Time().Format("Monday, January 2 at 15:04"))
 }
 
-func (w *window) broadcastLine(channel string, m chat.Message) *caution.Node {
+func (w *window) broadcastLine(channel string, m chat.Message) *caution.PanelNode {
 	text := "replied to a thread"
 	if root := snippet(chat.Plain(m.Root, w.userName, w.channelName)); root != "" {
 		text += ": " + root
 	}
-	return caution.Panel().H(lineHeight).Clips().Kids(
+	return caution.Panel().Height(lineHeight).Clips().Kids(
 		w.richText([]caution.Span{{Text: text, Mono: true, Color: "$inkFaint", Action: "thread:" + channel + "/" + string(m.ThreadTS)}}, "$inkFaint").
 			Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0)}))
 }
@@ -966,7 +967,7 @@ func snippet(text string) string {
 	return text
 }
 
-func (w *window) card(a chat.Attachment) *caution.Node {
+func (w *window) card(a chat.Attachment) *caution.StackNode {
 	var runs []chat.Run
 	for _, part := range []struct {
 		text string
@@ -988,8 +989,8 @@ func (w *window) card(a chat.Attachment) *caution.Node {
 		bar = "$inkFaint"
 	}
 	card := caution.HStack().Gap(8).Align("stretch").Kids(
-		caution.Panel().W(3).Bg(bar),
-		caution.VStack().Gap(2).Align("stretch").Fill(1).Kids(w.body(runs, "$ink")...))
+		caution.Panel().Width(3).Bg(bar),
+		caution.VStack().Gap(2).Align("stretch").Grow(1).Kids(w.body(runs, "$ink")...))
 	if a.Pretext == "" {
 		return card
 	}
@@ -998,10 +999,10 @@ func (w *window) card(a chat.Attachment) *caution.Node {
 
 const tableCellChars = 40
 
-func (w *window) table(t chat.Table) []*caution.Node {
-	var out []*caution.Node
+func (w *window) table(t chat.Table) []caution.Node {
+	var out []caution.Node
 	for _, line := range tableLines(t, func(s string) string { return chat.Plain(s, w.userName, w.channelName) }) {
-		out = append(out, caution.Panel().H(lineHeight).Clips().Kids(
+		out = append(out, caution.Panel().Height(lineHeight).Clips().Kids(
 			caution.Label(line).Mono().FontSize(fontSize).Color("$ink").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0)})))
 	}
 	return out
@@ -1121,8 +1122,8 @@ func clip(text string) string {
 	return strings.TrimRight(text, " \n") + " …"
 }
 
-func (w *window) textColumn(m chat.Message, lines []*caution.Node) *caution.Node {
-	col := caution.VStack().Gap(2).Align("stretch").Fill(1).Kids(lines...)
+func (w *window) textColumn(m chat.Message, lines []caution.Node) *caution.StackNode {
+	col := caution.VStack().Gap(2).Align("stretch").Grow(1).Kids(lines...)
 	if w.shimmer && w.store.MentionsMe(m) {
 		col.Effect(shimmer)
 	}
@@ -1144,7 +1145,7 @@ func replyColor(m chat.Message) string {
 	return "$accent"
 }
 
-func (w *window) attachment(f chat.File, maxW float64) *caution.Node {
+func (w *window) attachment(f chat.File, maxW float64) caution.Node {
 	if f.Err != "" {
 		return caution.Label(fmt.Sprintf("[%s · couldn't load: %s]", f.Name, f.Err)).
 			Mono().FontSize(fontSize).Color("$inkDim").Wrap().Selectable()
@@ -1160,20 +1161,20 @@ func (w *window) attachment(f chat.File, maxW float64) *caution.Node {
 	pw, ph := float64(f.ThumbW)*scale, float64(f.ThumbH)*scale
 	img := caution.Image("/files/" + url.PathEscape(f.ID)).Anchor(fill).Fit("contain").Radius(4).Alt(f.Name)
 	w.animate(img, f, false)
-	return caution.HStack().Kids(caution.Panel().W(pw).H(ph).Tip(f.Name).Kids(
+	return caution.HStack().Kids(caution.Panel().Width(pw).Height(ph).Tip(f.Name).Kids(
 		img,
-		caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { w.showImage(f) }),
+		caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { w.showImage(f) }),
 	))
 }
 
 func (w *window) showImage(f chat.File) {
 	img := caution.Image("/files/" + url.PathEscape(f.ID) + "?full").Fit("contain").Alt(f.Name).
 		Anchor(caution.A{Left: caution.Px(12), Right: caution.Px(12), Top: caution.Px(12), Bottom: caution.Px(12)})
-	dlg := w.showDialog(f.Name, 0, 0, caution.DockPanel().Anchor(fill).Kids(
+	dlg := w.showDialog(f.Name, 0, 0, caution.Dock().Anchor(fill).Kids(
 		w.closeBar(),
 		caution.Panel().Kids(
 			img,
-			caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { w.closeOverlay() }),
+			caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { w.closeOverlay() }),
 		),
 	))
 	w.fitOverlay = func(width, height float64) {
@@ -1199,22 +1200,22 @@ func nickColor(key string) string {
 	return fmt.Sprintf("$nick%d", h.Sum32()%nickColors)
 }
 
-func newMarker() *caution.Node {
-	return caution.Panel().H(20).Kids(
-		caution.Panel().H(1).Bg("$danger").Anchor(caution.A{Left: caution.Px(16), Right: caution.Px(56), CenterY: caution.Px(0)}),
+func newMarker() *caution.PanelNode {
+	return caution.Panel().Height(20).Kids(
+		caution.Panel().Height(1).Bg("$danger").Anchor(caution.A{Left: caution.Px(16), Right: caution.Px(56), CenterY: caution.Px(0)}),
 		caution.Label("new").Mono().FontSize(12).Weight(700).Color("$danger").
 			Anchor(caution.A{Right: caution.Px(16), CenterY: caution.Px(0)}),
 	)
 }
 
-func dayDivider(t time.Time) *caution.Node {
+func dayDivider(t time.Time) *caution.PanelNode {
 	label := t.Format("Monday, January 2")
 	if sameDay(t, time.Now()) {
 		label = "Today"
 	} else if sameDay(t, time.Now().AddDate(0, 0, -1)) {
 		label = "Yesterday"
 	}
-	return caution.Panel().H(28).Kids(
+	return caution.Panel().Height(28).Kids(
 		caution.Label("── " + label + " ──").Mono().FontSize(fontSize).Color("$inkDim").
 			Anchor(caution.A{CenterX: caution.Px(0), CenterY: caution.Px(0)}),
 	)

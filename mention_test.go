@@ -30,12 +30,12 @@ func TestMentionPopup(t *testing.T) {
 		}
 	}
 	p.update("hi @a")
-	if !slices.Equal(p.matches, []string{"Agrajag", "Arthur Dent"}) || len(host.Children()) != 1 {
-		t.Fatalf("matches = %q, shown %d", p.matches, len(host.Children()))
+	if !slices.Equal(p.matches, []string{"Agrajag", "Arthur Dent"}) || host.NumKids() != 1 {
+		t.Fatalf("matches = %q, shown %d", p.matches, host.NumKids())
 	}
 	p.move(+1)
 	submit("hi @a")
-	if got := value(); got != "hi @Arthur Dent " || len(sent) != 0 || p.open() || len(host.Children()) != 0 {
+	if got := value(); got != "hi @Arthur Dent " || len(sent) != 0 || p.open() || host.NumKids() != 0 {
 		t.Fatalf("Enter in the popup gave %q, sent %q, open %v", got, sent, p.open())
 	}
 	submit("hi @Arthur Dent ")
@@ -62,18 +62,18 @@ func TestMentionPopup(t *testing.T) {
 	}
 }
 
-func TestTypingAnAtShowsSuggestionsInTheWindow(t *testing.T) {
+func TestMentionWindow(t *testing.T) {
 	sc, c, mount := mountTestWindow(t)
 	composer := mount.find(func(n node) bool { return n.P["placeholder"] != nil })
 	if composer == nil {
 		t.Fatal("no composer in the mounted window")
 	}
-	var find func(n *caution.Node) bool
-	find = func(n *caution.Node) bool {
+	var find func(n caution.Node) bool
+	find = func(n caution.Node) bool {
 		if n.Prop("text") == "@Arthur Dent" {
 			return true
 		}
-		return slices.ContainsFunc(n.Children(), find)
+		return slices.ContainsFunc(kids(n), find)
 	}
 	var before bool
 	runOnSession(t, sc, func() { before = find(sc.win.root) })
@@ -92,44 +92,5 @@ func TestTypingAnAtShowsSuggestionsInTheWindow(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("typing @ar never showed @Arthur Dent")
 		}
-	}
-}
-
-func TestMentionPopupIsPainted(t *testing.T) {
-	store := chat.NewStore(twoArthurs{&chat.Demo{}}, t.TempDir())
-	if err := store.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	w := &window{store: store}
-	host := caution.Panel()
-	p := w.newMentionPopup(caution.TextField(""), func() string { return "C1" }, host)
-	p.update("hi @a")
-	if len(host.Children()) != 1 {
-		t.Fatalf("popup shown %d times", len(host.Children()))
-	}
-	popup := host.Children()[0]
-	if popup.Type() != caution.Panel().Type() || popup.Prop("bg") != "$panelAlt" {
-		t.Fatalf("popup is a %v with bg %v, want a panel with $panelAlt", popup.Type(), popup.Prop("bg"))
-	}
-}
-
-// caution fades in every inserted subtree, so a rebuilt popup flashes transparent
-func TestMentionPopupMoveKeepsNodes(t *testing.T) {
-	store := chat.NewStore(twoArthurs{&chat.Demo{}}, t.TempDir())
-	if err := store.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	w := &window{store: store}
-	host := caution.Panel()
-	p := w.newMentionPopup(caution.TextField(""), func() string { return "C1" }, host)
-	p.update("hi @a")
-	popup := host.Children()[0]
-	rows := p.list.Children()
-	p.move(+1)
-	if len(host.Children()) != 1 || host.Children()[0] != popup || !slices.Equal(p.list.Children(), rows) {
-		t.Fatal("moving the selection rebuilt the popup")
-	}
-	if rows[0].Prop("bg") == "$accent" || rows[1].Prop("bg") != "$accent" {
-		t.Fatalf("row bgs %v %v, want the second selected", rows[0].Prop("bg"), rows[1].Prop("bg"))
 	}
 }

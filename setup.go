@@ -330,7 +330,7 @@ func (a *app) open(t settings) (*chat.Store, context.CancelFunc, error) {
 
 const connectTimeout = 30 * time.Second
 
-func (a *app) mount(s *caution.Session) *caution.Node {
+func (a *app) mount(s *caution.Session) caution.Node {
 	useFonts(s)
 	s.SetTheme(a.theme())
 	s.SetTitle("clack")
@@ -379,14 +379,14 @@ func (a *app) addScreen(sc *screen, open bool) {
 type screen struct {
 	a     *app
 	s     *caution.Session
-	root  *caution.Node
+	root  *caution.PanelNode
 	win   *window
 	setup *setupView
 
 	focused  bool
 	asked    bool
 	askedGen int
-	fx       *caution.Node
+	fx       *caution.PanelNode
 	fxKey    string
 	effect   string
 	bg       [3]float64 // the effect composites over this
@@ -394,7 +394,7 @@ type screen struct {
 
 	menuSet bool
 	menuSig string
-	dialog  *caution.Node
+	dialog  *caution.DialogNode
 }
 
 func (sc *screen) isFocused() bool { return sc.focused }
@@ -478,7 +478,7 @@ func (sc *screen) glitch() {
 	}()
 }
 
-func (sc *screen) view() *caution.Node {
+func (sc *screen) view() *caution.PanelNode {
 	c := sc.a.conn()
 	if sc.asked && c.gen > sc.askedGen {
 		sc.asked = false // a new connection answers the request
@@ -516,9 +516,11 @@ func (sc *screen) cancelTokens() {
 }
 
 type setupView struct {
-	root, card, title, status *caution.Node
-	form, userField           *caution.Node
-	cancelSlot, cancel        *caution.Node
+	root                   *caution.PanelNode
+	card, form, cancelSlot *caution.StackNode
+	title, status          *caution.LabelNode
+	userField              *caution.TextFieldNode
+	cancel                 *caution.ButtonNode
 }
 
 //go:embed slack-manifest.json
@@ -538,22 +540,22 @@ func newSetupView(a *app, cancel func()) *setupView {
 	v.title = caution.Label("").FontSize(20).Weight(700)
 	v.status = caution.Label("").FontSize(13).Color("$danger").Wrap()
 
-	field := func(value, placeholder string, set func(string)) *caution.Node {
-		return caution.TextField(value).Placeholder(placeholder).Mono().Sensitive().OnInput(set)
+	field := func(value, placeholder string, set func(string)) *caution.TextFieldNode {
+		return caution.TextField(value).Placeholder(placeholder).Mono().Secret().OnInput(set)
 	}
 	submit := func() {
 		a.connect(settings{UserToken: strings.TrimSpace(t.UserToken), AppToken: strings.TrimSpace(t.AppToken)}, true)
 	}
-	var appField *caution.Node
+	var appField *caution.TextFieldNode
 	v.userField = field(t.UserToken, "xoxp-…", func(s string) { t.UserToken = s }).OnSubmit(func(string) { appField.Focus() })
 	appField = field(t.AppToken, "xapp-…", func(s string) { t.AppToken = s }).OnSubmit(func(string) { submit() })
-	caption := func(text string) *caution.Node {
+	caption := func(text string) *caution.LabelNode {
 		return caution.Label(text).FontSize(12).Weight(600).Color("$inkFaint")
 	}
-	heading := func(text string) *caution.Node { return caution.Label(text).FontSize(16).Weight(700) }
+	heading := func(text string) *caution.LabelNode { return caution.Label(text).FontSize(16).Weight(700) }
 	v.cancel = caution.Button("Close").OnClick(cancel)
 	// Close leaves the whole screen, so it goes last in the card. Presence settings save as they change.
-	v.cancelSlot = caution.HStack().Kids(caution.Panel().Fill(1))
+	v.cancelSlot = caution.HStack().Kids(caution.Panel().Grow(1))
 	v.form = caution.VStack().Gap(10).Align("stretch").Kids(
 		heading("Slack"),
 		caution.Label("clack talks to Slack through an app you make in your workspace. "+
@@ -570,20 +572,20 @@ func newSetupView(a *app, cancel func()) *setupView {
 		caption("App-level token"),
 		appField,
 		caution.HStack().Kids(caution.Button("Connect").Primary().OnClick(submit)),
-		caution.Panel().H(12),
+		caution.Panel().Height(12),
 		heading("Presence and notifications"),
 	)
 	v.form.Kids(presenceFields(a, t, caption)...)
-	v.form.Kids(caution.Panel().H(12), heading("Updates"), updateField(a, t))
+	v.form.Kids(caution.Panel().Height(12), heading("Updates"), updateField(a, t))
 	v.form.Kids(v.cancelSlot)
-	v.card = caution.VStack().Gap(10).Align("stretch").W(520).
+	v.card = caution.VStack().Gap(10).Align("stretch").Width(520).
 		Anchor(caution.A{CenterX: caution.Px(0), CenterY: caution.Px(0)}).
 		Kids(v.title, v.status)
-	v.root = caution.Panel().Kids(v.card, caution.Panel().H(56).WindowDrag().Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0)}))
+	v.root = caution.Panel().Kids(v.card, caution.Panel().Height(56).WindowDrag().Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(0)}))
 	return v
 }
 
-func presenceFields(a *app, saved settings, caption func(string) *caution.Node) []*caution.Node {
+func presenceFields(a *app, saved settings, caption func(string) *caution.LabelNode) []caution.Node {
 	note := caution.Label("").FontSize(12).Color("$inkFaint")
 	autoAway, _ := parseAutoAway(saved.AutoAway)
 	autoBack := saved.AutoBack
@@ -621,7 +623,7 @@ func presenceFields(a *app, saved settings, caption func(string) *caution.Node) 
 		}
 		note.SetText("saved")
 	})
-	return []*caution.Node{caption("Go away after this long idle in clack"), away, back, notifyBox,
+	return []caution.Node{caption("Go away after this long idle in clack"), away, back, notifyBox,
 		caption("Corner for notifications while clack has focus"), caution.HStack().Kids(corner), note}
 }
 

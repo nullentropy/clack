@@ -3,9 +3,11 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/nullentropy/caution"
 )
 
-func TestAlertsShowInTheFocusedWindow(t *testing.T) {
+func TestToasts(t *testing.T) {
 	sc, _, _ := mountTestWindow(t)
 	a := sc.a
 	if err := a.updateSettings(func(s *settings) { s.ToastCorner = "bottom-left" }); err != nil {
@@ -14,8 +16,8 @@ func TestAlertsShowInTheFocusedWindow(t *testing.T) {
 	cards := func() (n int, anchor map[string]any) {
 		runOnSession(t, sc, func() {
 			if w := sc.win; w.toasts != nil && w.toasts.Parent() != nil {
-				n = len(w.toasts.Children())
-				anchor, _ = w.toasts.Prop("anchors").(map[string]any)
+				n = w.toasts.NumKids()
+				anchor, _ = w.toasts.Prop("anchor").(map[string]any)
 			}
 		})
 		return n, anchor
@@ -55,7 +57,7 @@ func TestAlertsShowInTheFocusedWindow(t *testing.T) {
 	show("C1", "Arthur Dent in #general", "already open here")
 	waitCards(toastMax)
 
-	runOnSession(t, sc, func() { sc.win.dismissToast(sc.win.toasts.Children()[0]) })
+	runOnSession(t, sc, func() { sc.win.dismissToast(sc.win.toasts.Kid(0).(*caution.PanelNode)) })
 	waitCards(toastMax - 1)
 
 	runOnSession(t, sc, sc.askTokens)

@@ -18,7 +18,7 @@ type completion struct {
 	shown      string
 }
 
-func (w *window) onTab(field *caution.Node, channel func() string) func(shift bool, value string, caret int) bool {
+func (w *window) onTab(field *caution.TextFieldNode, channel func() string) func(shift bool, value string, caret int) bool {
 	var c completion
 	return func(shift bool, value string, caret int) bool {
 		if value != c.shown || len(c.matches) == 0 {

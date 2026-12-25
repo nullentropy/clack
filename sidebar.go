@@ -22,15 +22,17 @@ type sideRow struct {
 }
 
 type sidebar struct {
-	col   *caution.Node
-	root  *caution.Node
+	col   *caution.StackNode
+	root  *caution.DockNode
 	open  func(id string)
 	shown []sideRow
 	nodes []sideNodes
 }
 
 type sideNodes struct {
-	row, num, label, glass *caution.Node
+	row        *caution.PanelNode
+	num, label *caution.LabelNode
+	glass      *caution.GlassNode
 }
 
 func newSidebar(team, nick string, trafficLights bool, open func(id string)) *sidebar {
@@ -41,7 +43,7 @@ func newSidebar(team, nick string, trafficLights bool, open func(id string)) *si
 	}
 	sb.col = caution.VStack().Gap(0).Align("stretch").
 		Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(16)})
-	sb.root = caution.DockPanel().Kids(
+	sb.root = caution.Dock().Kids(
 		headerBar(
 			caution.VStack().Gap(2).Align("end").
 				Anchor(caution.A{Left: caution.Px(left), Right: caution.Px(12), CenterY: caution.Px(0)}).
@@ -75,7 +77,7 @@ func (sb *sidebar) render(rows []sideRow) {
 
 func (sb *sidebar) add(r sideRow) sideNodes {
 	if r.key == "" {
-		sb.col.Add(caution.Panel().H(lineHeight + 10).Kids(
+		sb.col.Add(caution.Panel().Height(lineHeight + 10).Kids(
 			caution.Label("── " + r.label).Mono().FontSize(fontSize).Color("$inkFaint").
 				Anchor(caution.A{Left: caution.Px(12), Bottom: caution.Px(2)}),
 		))
@@ -89,8 +91,9 @@ func (sb *sidebar) add(r sideRow) sideNodes {
 			Anchor(caution.A{Left: caution.Px(12 + 3*monoAdvance), Right: caution.Px(8), CenterY: caution.Px(0)}),
 	}
 	key := r.key
-	n.glass = caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { sb.open(key) })
-	n.row = sb.col.Add(caution.Panel().H(lineHeight+2).Kids(n.num, n.label, n.glass))
+	n.glass = caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { sb.open(key) })
+	n.row = caution.Panel().Height(lineHeight+2).Kids(n.num, n.label, n.glass)
+	sb.col.Add(n.row)
 	style(n, r)
 	return n
 }

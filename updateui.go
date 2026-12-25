@@ -8,7 +8,7 @@ import (
 	"github.com/nullentropy/caution"
 )
 
-func (sc *screen) showDialog(d *caution.Node) {
+func (sc *screen) showDialog(d *caution.DialogNode) {
 	sc.closeDialog()
 	if w := sc.win; w != nil && sc.root == w.root {
 		w.closeOverlay()
@@ -32,9 +32,9 @@ func (sc *screen) closeDialog() {
 	}
 }
 
-func (sc *screen) updateDialog(title, body string, buttons ...*caution.Node) {
+func (sc *screen) updateDialog(title, body string, buttons ...caution.Node) {
 	if len(buttons) == 0 && body != "" {
-		buttons = []*caution.Node{caution.Button("OK").Primary().OnClick(sc.closeDialog)}
+		buttons = []caution.Node{caution.Button("OK").Primary().OnClick(sc.closeDialog)}
 	}
 	h := 110.0
 	if body != "" {
@@ -129,7 +129,7 @@ func (sc *screen) restartNow() {
 	}()
 }
 
-func updateField(a *app, saved settings) *caution.Node {
+func updateField(a *app, saved settings) *caution.StackNode {
 	note := caution.Label("").FontSize(12).Color("$inkFaint")
 	box := caution.Checkbox("Update automatically", !saved.UpdatesOff).OnToggle(func(on bool) {
 		if err := a.updateSettings(func(s *settings) { s.UpdatesOff = !on }); err != nil {

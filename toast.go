@@ -66,19 +66,19 @@ func (w *window) toast(corner, channel, title, body string) {
 		if w.toasts != nil && w.toasts.Parent() != nil {
 			w.toasts.Remove()
 		}
-		w.toasts = caution.VStack().Gap(8).Align("stretch").W(toastW).Anchor(toastAnchor(corner))
+		w.toasts = caution.VStack().Gap(8).Align("stretch").Width(toastW).Anchor(toastAnchor(corner))
 		w.toastCorner = corner
 	}
-	if kids := w.toasts.Children(); len(kids) >= toastMax {
-		kids[0].Remove()
+	if w.toasts.NumKids() >= toastMax {
+		w.toasts.Kid(0).Remove()
 	}
-	var card *caution.Node
-	card = caution.Panel().H(toastH).Bg("$panelAlt").Border("$edge", 1).Radius(8).Shadow(18, 0, 4, "$scrim").Kids(
+	var card *caution.PanelNode
+	card = caution.Panel().Height(toastH).Bg("$panelAlt").Border("$edge", 1).Radius(8).Shadow(18, 0, 4, "$scrim").Kids(
 		caution.Label(title).FontSize(13).Weight(700).
 			Anchor(caution.A{Left: caution.Px(12), Right: caution.Px(12), Top: caution.Px(10)}),
 		caution.Label(strings.Join(strings.Fields(body), " ")).FontSize(12).Color("$inkDim").
 			Anchor(caution.A{Left: caution.Px(12), Right: caution.Px(12), Top: caution.Px(31)}),
-		caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) {
+		caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) {
 			w.dismissToast(card)
 			w.store.SetOpen(channel, true)
 			w.open(channel)
@@ -97,12 +97,12 @@ func (w *window) toast(corner, channel, title, body string) {
 	}()
 }
 
-func (w *window) dismissToast(card *caution.Node) {
+func (w *window) dismissToast(card *caution.PanelNode) {
 	if card.Parent() == nil {
 		return
 	}
 	card.Remove()
-	if len(w.toasts.Children()) == 0 {
+	if w.toasts.NumKids() == 0 {
 		w.toasts.Remove()
 	}
 }

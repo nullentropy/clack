@@ -33,7 +33,7 @@ func (w *window) addStatus(entries ...statusEntry) {
 	}
 }
 
-func (w *window) renderStatusBuffer() *caution.Node {
+func (w *window) renderStatusBuffer() *caution.StackNode {
 	mentions := w.store.Mentions()
 	var entries []statusEntry
 	for _, m := range w.afterClearMentions(mentions) {
@@ -65,14 +65,14 @@ func (w *window) afterClearMentions(mentions []chat.Mention) []chat.Mention {
 	return slices.DeleteFunc(mentions, func(m chat.Mention) bool { return m.Msg.TS <= mark })
 }
 
-func (w *window) openLine(channel string) *caution.Node {
+func (w *window) openLine(channel string) *caution.PanelNode {
 	label := channel
 	if c, ok := w.store.Channel(channel); ok {
 		label = w.channelLabel(c)
 	}
-	return caution.Panel().H(lineHeight).Kids(
+	return caution.Panel().Height(lineHeight).Kids(
 		caution.Label("→ open "+label).Mono().FontSize(fontSize).Color("$accent").Anchor(caution.A{Left: caution.Px(0), Top: caution.Px(0)}),
-		caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) {
+		caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) {
 			w.store.SetOpen(channel, true)
 			w.open(channel)
 		}),

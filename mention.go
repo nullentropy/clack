@@ -13,22 +13,22 @@ const (
 
 type mentionPopup struct {
 	w       *window
-	field   *caution.Node
+	field   *caution.TextFieldNode
 	channel func() string
-	host    *caution.Node
-	popup   *caution.Node
-	list    *caution.Node
+	host    *caution.PanelNode
+	popup   *caution.PanelNode
+	list    *caution.StackNode
 
 	head    string
 	matches []string
 	sel     int
 }
 
-func (w *window) newMentionPopup(field *caution.Node, channel func() string, host *caution.Node) *mentionPopup {
+func (w *window) newMentionPopup(field *caution.TextFieldNode, channel func() string, host *caution.PanelNode) *mentionPopup {
 	list := caution.VStack().Gap(0).Align("stretch").NoFade().
 		Anchor(caution.A{Left: caution.Px(1), Right: caution.Px(1), Top: caution.Px(1), Bottom: caution.Px(1)})
 	return &mentionPopup{w: w, field: field, channel: channel, host: host, list: list,
-		popup: caution.Panel().W(320).Bg("$panelAlt").Border("$edge", 1).Radius(6).
+		popup: caution.Panel().Width(320).Bg("$panelAlt").Border("$edge", 1).Radius(6).
 			Shadow(18, 0, 4, "$scrim").Anchor(caution.A{Left: caution.Px(16), Bottom: caution.Px(4)}).Kids(list)}
 }
 
@@ -84,26 +84,27 @@ func (p *mentionPopup) render() {
 		return
 	}
 	for i, label := range p.matches {
-		p.list.Add(caution.Panel().H(popupRowH).Kids(
+		p.list.Add(caution.Panel().Height(popupRowH).Kids(
 			caution.Label("@"+label).FontSize(14).Anchor(caution.A{Left: caution.Px(12), CenterY: caution.Px(0)}),
-			caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { p.pick(i) }),
+			caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { p.pick(i) }),
 		))
 	}
 	p.paintSelection()
-	p.popup.H(float64(popupRowH*len(p.matches) + 2))
+	p.popup.Height(float64(popupRowH*len(p.matches) + 2))
 	if p.popup.Parent() == nil {
 		p.host.Add(p.popup)
 	}
 }
 
 func (p *mentionPopup) paintSelection() {
-	for i, row := range p.list.Children() {
+	for i := range p.list.NumKids() {
 		bg, color := "", "$inkDim"
 		if i == p.sel {
 			bg, color = "$accent", "$ink"
 		}
+		row := p.list.Kid(i).(*caution.PanelNode)
 		row.Bg(bg)
-		row.Children()[0].Color(color)
+		row.Kid(0).(*caution.LabelNode).Color(color)
 	}
 }
 

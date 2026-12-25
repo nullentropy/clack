@@ -11,7 +11,7 @@ import (
 func (sc *screen) bindKeys() {
 	on := func(fn func(w *window), combos ...string) {
 		for _, c := range combos {
-			sc.s.OnKey(c, sc.onChat(fn))
+			sc.s.OnShortcut(c, sc.onChat(fn))
 		}
 	}
 	for n := 1; n <= 9; n++ {
@@ -54,7 +54,7 @@ func (w *window) closeOverlay() {
 	}
 }
 
-func (w *window) showDialog(title string, width, height float64, content *caution.Node) *caution.Node {
+func (w *window) showDialog(title string, width, height float64, content caution.Node) *caution.DialogNode {
 	w.closeOverlay()
 	dlg := caution.Dialog(title).CardSize(width, height)
 	dlg.OnDismiss(w.closeOverlay)
@@ -64,17 +64,17 @@ func (w *window) showDialog(title string, width, height float64, content *cautio
 	return dlg
 }
 
-func (w *window) closeBar() *caution.Node {
-	close := caution.Button("Close").H(26).OnClick(w.closeOverlay).
+func (w *window) closeBar() *caution.PanelNode {
+	close := caution.Button("Close").Height(26).OnClick(w.closeOverlay).
 		Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)})
 	close.Focus()
-	return caution.Panel().Dock("bottom").H(closeBarH).Kids(close)
+	return caution.Panel().Dock("bottom").Height(closeBarH).Kids(close)
 }
 
 const closeBarH = 44
 
 func (w *window) showHelp() {
-	w.showDialog("Help", 620, 540, caution.DockPanel().Anchor(fill).Kids(
+	w.showDialog("Help", 620, 540, caution.Dock().Anchor(fill).Kids(
 		w.closeBar(),
 		caution.Scroll().Kids(
 			caution.Label(helpText).Mono().FontSize(12).Wrap().Selectable().
@@ -104,7 +104,7 @@ type switcher struct {
 	matches func(query string) []string
 	label   func(id string) string
 	pick    func(id string)
-	list    *caution.Node
+	list    *caution.StackNode
 
 	shown []string
 	sel   int
@@ -135,9 +135,9 @@ func (sw *switcher) render() {
 		if i == sw.sel {
 			bg, color = "$accent", "$ink"
 		}
-		sw.list.Add(caution.Panel().H(26).Bg(bg).Kids(
+		sw.list.Add(caution.Panel().Height(26).Bg(bg).Kids(
 			caution.Label(sw.label(id)).FontSize(14).Color(color).Anchor(caution.A{Left: caution.Px(12), CenterY: caution.Px(0)}),
-			caution.Glass().Anchor(fill).OnPick(func(float64, float64, *caution.Node) { sw.pick(id) }),
+			caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { sw.pick(id) }),
 		))
 	}
 }

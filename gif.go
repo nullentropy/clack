@@ -152,7 +152,7 @@ func (a *app) serveFrame(ctx context.Context, store *chat.Store, id string, full
 	return anim.frames[n], nil
 }
 
-func (w *window) animate(img *caution.Node, f chat.File, full bool) {
+func (w *window) animate(img *caution.ImageNode, f chat.File, full bool) {
 	if w.s == nil || w.app == nil || !f.Animated() {
 		return
 	}
@@ -185,7 +185,7 @@ func (w *window) animate(img *caution.Node, f chat.File, full bool) {
 					}
 				} else if !w.closed && under(img, w.threadView) {
 					if w.parked == nil {
-						w.parked = map[*caution.Node]parkedGIF{}
+						w.parked = map[*caution.ImageNode]parkedGIF{}
 					}
 					w.parked[img] = parkedGIF{f, full}
 				}
@@ -249,11 +249,11 @@ func (w *window) unpark() {
 	}
 }
 
-func (w *window) shows(n *caution.Node) bool {
+func (w *window) shows(n *caution.ImageNode) bool {
 	return !w.closed && under(n, w.root)
 }
 
-func under(n, top *caution.Node) bool {
+func under(n, top caution.Node) bool {
 	for ; n != nil; n = n.Parent() {
 		if n == top {
 			return true

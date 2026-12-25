@@ -78,7 +78,7 @@ func mountTestWindow(t *testing.T) (*screen, *websocket.Conn, node) {
 	a.use(store, stop)
 
 	mounted := make(chan *screen, 1)
-	c := dial(t, func(s *caution.Session) *caution.Node {
+	c := dial(t, func(s *caution.Session) caution.Node {
 		root := a.mount(s)
 		a.mu.Lock()
 		for sc := range a.focused {
@@ -144,7 +144,7 @@ func dial(t *testing.T, mount caution.MountFunc) *websocket.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go caution.ServeListener(l, func(s *caution.Session) *caution.Node {
+	go caution.ServeListener(l, func(s *caution.Session) caution.Node {
 		served.Lock()
 		mount := served.mount
 		served.Unlock()
@@ -173,7 +173,7 @@ func TestLongCardsAreClipped(t *testing.T) {
 	}
 }
 
-func TestAStuckWindowDoesNotHoldUpSlackEvents(t *testing.T) {
+func TestStuckWindow(t *testing.T) {
 	store := chat.NewStore(&chat.Demo{}, t.TempDir())
 	started := make(chan struct{}, 1)
 	store.Subscribe(func(chat.Change) {
@@ -191,7 +191,7 @@ func TestAStuckWindowDoesNotHoldUpSlackEvents(t *testing.T) {
 	a := &app{dir: t.TempDir()}
 	a.use(store, stop)
 	mounted := make(chan *caution.Session, 1)
-	c := dial(t, func(s *caution.Session) *caution.Node {
+	c := dial(t, func(s *caution.Session) caution.Node {
 		mounted <- s
 		return a.mount(s)
 	})
@@ -218,17 +218,17 @@ func TestAStuckWindowDoesNotHoldUpSlackEvents(t *testing.T) {
 	}
 }
 
-func TestAwayNicksFadeAndShowStatusOnHover(t *testing.T) {
+func TestAwayNicks(t *testing.T) {
 	sc, _, _ := mountTestWindow(t)
 	sc.win.store.Apply(chat.PresenceChanged{User: "U2", Away: true})
 	nick := func(name string) (color, tip any) {
 		runOnSession(t, sc, func() {
-			var walk func(n *caution.Node)
-			walk = func(n *caution.Node) {
+			var walk func(n caution.Node)
+			walk = func(n caution.Node) {
 				if n.Prop("text") == name && n.Prop("weight") == 700 {
 					color, tip = n.Prop("color"), n.Prop("tip")
 				}
-				for _, k := range n.Children() {
+				for _, k := range kids(n) {
 					walk(k)
 				}
 			}
@@ -250,7 +250,7 @@ func TestAwayNicksFadeAndShowStatusOnHover(t *testing.T) {
 	}
 }
 
-func TestAnimatedEffectsRunOnlyWhileFocused(t *testing.T) {
+func TestAnimationFocus(t *testing.T) {
 	sc, c, _ := mountTestWindow(t)
 	for _, name := range []string{"ping", "shimmer", "sidebar"} {
 		if err := sc.a.setExtra(name, true); err != nil {
@@ -262,15 +262,15 @@ func TestAnimatedEffectsRunOnlyWhileFocused(t *testing.T) {
 	}
 	animated := func() (n int) {
 		runOnSession(t, sc, func() {
-			var walk func(n *caution.Node)
-			walk = func(nd *caution.Node) {
+			var walk func(n caution.Node)
+			walk = func(nd caution.Node) {
 				if nd.Prop("animate") == true {
 					n++
 				}
 				if fx, ok := nd.Prop("effect").(map[string]any); ok && fx["animate"] == true {
 					n++
 				}
-				for _, k := range nd.Children() {
+				for _, k := range kids(nd) {
 					walk(k)
 				}
 			}
@@ -312,13 +312,13 @@ func TestAnimatedEffectsRunOnlyWhileFocused(t *testing.T) {
 	}
 }
 
-func TestThreadBroadcastsSayWhichThreadAndOpenIt(t *testing.T) {
+func TestThreadBroadcasts(t *testing.T) {
 	sc, _, _ := mountTestWindow(t)
 	type line struct{ text, action string }
-	lines := func(col func() *caution.Node) (out []line) {
+	lines := func(col func() caution.Node) (out []line) {
 		runOnSession(t, sc, func() {
-			var walk func(n *caution.Node)
-			walk = func(n *caution.Node) {
+			var walk func(n caution.Node)
+			walk = func(n caution.Node) {
 				if spans, ok := n.Prop("spans").([]caution.Span); ok {
 					var l line
 					for _, sp := range spans {
@@ -327,7 +327,7 @@ func TestThreadBroadcastsSayWhichThreadAndOpenIt(t *testing.T) {
 					}
 					out = append(out, l)
 				}
-				for _, k := range n.Children() {
+				for _, k := range kids(n) {
 					walk(k)
 				}
 			}
@@ -335,9 +335,9 @@ func TestThreadBroadcastsSayWhichThreadAndOpenIt(t *testing.T) {
 		})
 		return out
 	}
-	timeline := func() *caution.Node { return sc.win.timeline.col }
-	threadPane := func() *caution.Node { return sc.win.threadLog.col }
-	waitFor := func(col func() *caution.Node, text string) line {
+	timeline := func() caution.Node { return sc.win.timeline.col }
+	threadPane := func() caution.Node { return sc.win.threadLog.col }
+	waitFor := func(col func() caution.Node, text string) line {
 		t.Helper()
 		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 			for _, l := range lines(col) {
@@ -350,7 +350,7 @@ func TestThreadBroadcastsSayWhichThreadAndOpenIt(t *testing.T) {
 			}
 		}
 	}
-	count := func(col func() *caution.Node, match func(string) bool) (n int) {
+	count := func(col func() caution.Node, match func(string) bool) (n int) {
 		for _, l := range lines(col) {
 			if match(l.text) {
 				n++
@@ -455,4 +455,12 @@ func TestTableColumnsCountEmojiAsTwoWide(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("table =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+func kids(n caution.Node) []caution.Node {
+	out := make([]caution.Node, n.NumKids())
+	for i := range out {
+		out[i] = n.Kid(i)
+	}
+	return out
 }

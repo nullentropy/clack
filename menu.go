@@ -21,7 +21,7 @@ func (sc *screen) setMenu() {
 
 func (sc *screen) menus() []caution.Menu {
 	app := []caution.MenuItem{
-		{Title: "Settings…", Key: "cmd+,", OnPick: sc.askTokens},
+		{Title: "Settings…", Shortcut: "cmd+,", OnPick: sc.askTokens},
 		{Sep: true},
 		{Title: "Check for Updates…", OnPick: sc.checkForUpdates},
 	}
@@ -47,7 +47,7 @@ func (sc *screen) onChat(fn func(w *window)) func() {
 
 func (sc *screen) goItems() []caution.MenuItem {
 	items := []caution.MenuItem{
-		{Title: "Jump to…", Key: "cmd+k", OnPick: sc.onChat((*window).showSwitcher)},
+		{Title: "Jump to…", Shortcut: "cmd+k", OnPick: sc.onChat((*window).showSwitcher)},
 		{Title: "Previous Channel", OnPick: sc.onChat(func(w *window) { w.step(-1) })},
 		{Title: "Next Channel", OnPick: sc.onChat(func(w *window) { w.step(+1) })},
 		{Sep: true},
@@ -55,7 +55,7 @@ func (sc *screen) goItems() []caution.MenuItem {
 	if sc.win != nil {
 		for i, label := range sc.win.menuBufferLabels() {
 			n := i + 1
-			items = append(items, caution.MenuItem{Title: label, Key: fmt.Sprintf("cmd+%d", n), OnPick: sc.onChat(func(w *window) { w.openNth(n) })})
+			items = append(items, caution.MenuItem{Title: label, Shortcut: fmt.Sprintf("cmd+%d", n), OnPick: sc.onChat(func(w *window) { w.openNth(n) })})
 		}
 		items = append(items, caution.MenuItem{Sep: true})
 	}
@@ -64,7 +64,7 @@ func (sc *screen) goItems() []caution.MenuItem {
 		caution.MenuItem{Title: "Leave Channel", OnPick: sc.onChat(func(w *window) { w.part(w.active, "") })},
 		caution.MenuItem{Title: "Clear Scrollback", OnPick: sc.onChat((*window).clear)},
 		caution.MenuItem{Title: "Members", OnPick: sc.onChat(func(w *window) { w.who(w.active) })},
-		caution.MenuItem{Title: "Join Huddle in Browser", Key: "cmd+shift+h", OnPick: sc.onChat(func(w *window) { w.openHuddle(w.active) })},
+		caution.MenuItem{Title: "Join Huddle in Browser", Shortcut: "cmd+shift+h", OnPick: sc.onChat(func(w *window) { w.openHuddle(w.active) })},
 	)
 }
 
@@ -128,7 +128,7 @@ func menuSignature(menus []caution.Menu) string {
 	var items func([]caution.MenuItem)
 	items = func(its []caution.MenuItem) {
 		for _, it := range its {
-			fmt.Fprintf(&b, "%q %q %v [", it.Title, it.Key, it.Sep)
+			fmt.Fprintf(&b, "%q %q %v [", it.Title, it.Shortcut, it.Sep)
 			items(it.Items)
 			b.WriteString("]")
 		}

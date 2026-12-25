@@ -21,7 +21,7 @@ func (w *window) openHuddle(channel string) {
 	}
 }
 
-func (w *window) huddleLine(channel string) *caution.Node {
+func (w *window) huddleLine(channel string) *caution.RichTextNode {
 	return w.richText([]caution.Span{
 		{Text: "↗ ", Mono: true, Color: "$link", Action: "huddle:" + channel},
 		{Text: "join the huddle in your browser", Mono: true, Color: "$link", Action: "huddle:" + channel},

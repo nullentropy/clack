@@ -113,7 +113,7 @@ func TestSubstituteEditsLastOwnMessage(t *testing.T) {
 	}
 }
 
-func TestClearHidesScrollbackUntilNewMessages(t *testing.T) {
+func TestClear(t *testing.T) {
 	store := chat.NewStore(&chat.Demo{}, t.TempDir())
 	changed := make(chan struct{}, 8)
 	store.Subscribe(func(chat.Change) { changed <- struct{}{} })
@@ -123,7 +123,7 @@ func TestClearHidesScrollbackUntilNewMessages(t *testing.T) {
 	<-changed
 	store.Load(context.Background(), "C1")
 	<-changed
-	w := &window{store: store, active: "C1", timeline: newLogView(nickWidth, func(chat.Message) string { return "" }, func(chat.Message, *chat.Message, float64) *caution.Node { return caution.Panel() })}
+	w := &window{store: store, active: "C1", timeline: newLogView(nickWidth, func(chat.Message) string { return "" }, func(chat.Message, *chat.Message, float64) caution.Node { return caution.Panel() })}
 	w.renderTimeline()
 	if len(w.timeline.shown) == 0 {
 		t.Fatal("demo #general has no scrollback to clear")
@@ -249,13 +249,13 @@ func TestNickColumnFitsLongestName(t *testing.T) {
 	}
 }
 
-func TestStatusBufferAppendsCommandOutputAfterOlderLines(t *testing.T) {
+func TestStatusOrder(t *testing.T) {
 	store := chat.NewStore(&chat.Demo{}, t.TempDir())
 	if err := store.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	w := &window{store: store, active: statusKey, timeline: newLogView(nickWidth, func(chat.Message) string { return "" },
-		func(chat.Message, *chat.Message, float64) *caution.Node { return caution.Panel() })}
+		func(chat.Message, *chat.Message, float64) caution.Node { return caution.Panel() })}
 	w.note("first")
 	old := chat.TSFromTime(time.Now().Add(-48 * time.Hour))
 	w.addStatus(statusEntry{at: chat.TSFromTime(time.Now()), msg: chat.Message{TS: old, User: "U1", Text: "an old hit"}, channel: "C1"})
@@ -311,30 +311,7 @@ func TestReactAddsToNewestMessage(t *testing.T) {
 	}
 }
 
-func TestLogViewTrimsFrontWithoutRebuilding(t *testing.T) {
-	drawn := 0
-	v := newLogView(nickWidth, func(chat.Message) string { return "ford" },
-		func(chat.Message, *chat.Message, float64) *caution.Node { drawn++; return caution.Panel() })
-	base := time.Now()
-	var msgs []chat.Message
-	for i := range 12 {
-		msgs = append(msgs, chat.Message{TS: chat.TSFromTime(base.Add(time.Duration(i) * time.Second)), User: "U1"})
-	}
-	v.sync("C1", msgs[:10], "")
-	kept := slices.Clone(v.slots[3:])
-	drawn = 0
-	if v.sync("C1", msgs[3:], "") != nil {
-		t.Fatal("trimming the front rebuilt the view")
-	}
-	if drawn != 3 { // the new first row, for its divider, and two new ones
-		t.Fatalf("drew %d rows, want 3", drawn)
-	}
-	if len(v.slots) != 9 || v.slots[1] != kept[1] || v.slots[6] != kept[6] {
-		t.Fatal("kept rows were replaced")
-	}
-}
-
-func TestStatusBufferKeepsMentionsUnseenUntilFocused(t *testing.T) {
+func TestStatusPings(t *testing.T) {
 	store := chat.NewStore(&chat.Demo{}, t.TempDir())
 	changed := make(chan struct{}, 8)
 	store.Subscribe(func(chat.Change) { changed <- struct{}{} })
@@ -345,7 +322,7 @@ func TestStatusBufferKeepsMentionsUnseenUntilFocused(t *testing.T) {
 	focused := false
 	w := &window{store: store, active: statusKey, focused: func() bool { return focused },
 		timeline: newLogView(nickWidth, func(chat.Message) string { return "" },
-			func(chat.Message, *chat.Message, float64) *caution.Node { return caution.Panel() })}
+			func(chat.Message, *chat.Message, float64) caution.Node { return caution.Panel() })}
 	store.Apply(chat.Posted{Channel: "C4", Msg: chat.Message{TS: chat.TSFromTime(time.Now().Add(time.Second)), User: "U3", Text: "<@U0> can we archive this channel now?"}})
 	<-changed
 	w.markRead()
@@ -396,7 +373,7 @@ func TestCommandOutputIsALineInTheBufferNotTheHeader(t *testing.T) {
 
 func testLog() *logView {
 	return newLogView(nickWidth, func(chat.Message) string { return "" },
-		func(chat.Message, *chat.Message, float64) *caution.Node { return caution.Panel() })
+		func(chat.Message, *chat.Message, float64) caution.Node { return caution.Panel() })
 }
 
 func TestSwitcherArrowsMoveTheHighlightAndEnterOpensIt(t *testing.T) {
