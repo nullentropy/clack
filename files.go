@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nullentropy/clack/chat"
 
@@ -26,9 +27,19 @@ func (a *app) serveFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/files/")
-	_, ok := store.File(id)
+	f, ok := store.File(id)
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Query().Has("video") {
+		var buf bytes.Buffer
+		if err := store.Download(r.Context(), id, true, &buf); err != nil {
+			log.Printf("file %s: %v", id, err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		http.ServeContent(w, r, f.Name, time.Time{}, bytes.NewReader(buf.Bytes()))
 		return
 	}
 	full := r.URL.Query().Has("full")

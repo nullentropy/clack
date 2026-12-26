@@ -726,7 +726,7 @@ func (b *Backend) React(ctx context.Context, channel string, ts chat.TS, name st
 func files(in []slack.File) []chat.File {
 	var out []chat.File
 	for _, f := range in {
-		c := chat.File{ID: f.ID, Name: f.Name, Mime: f.Mimetype, Size: f.Size, URL: f.URLPrivate}
+		c := chat.File{ID: f.ID, Name: f.Name, Mime: f.Mimetype, Size: f.Size, URL: f.URLPrivate, Type: f.Filetype, OrigW: f.OriginalW, OrigH: f.OriginalH}
 		for _, t := range []struct {
 			url  string
 			w, h int
@@ -737,6 +737,9 @@ func files(in []slack.File) []chat.File {
 			}
 		}
 		c.Anim = cmp.Or(f.Thumb480Gif, f.Thumb360Gif) // the thumbs above are stills, even for a GIF
+		if f.ThumbVideo != "" {
+			c.Thumb, c.ThumbW, c.ThumbH = f.ThumbVideo, f.ThumbVideoW, f.ThumbVideoH
+		}
 		out = append(out, c)
 	}
 	return out
@@ -837,6 +840,13 @@ func (b *Backend) Download(ctx context.Context, url string, w io.Writer) error {
 		return errors.New("the token can't read files: add the files:read scope and reinstall the Slack app")
 	}
 	return err
+}
+
+func (b *Backend) FileHeaders(url string) map[string]string {
+	if !slackHosted(url) {
+		return nil
+	}
+	return map[string]string{"Authorization": "Bearer " + b.token}
 }
 
 func slackHosted(raw string) bool {

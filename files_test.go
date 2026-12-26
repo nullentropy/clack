@@ -50,3 +50,20 @@ func TestSavingAnAttachmentKeepsEarlierDownloads(t *testing.T) {
 		}
 	}
 }
+
+func TestFit(t *testing.T) {
+	for _, c := range []struct {
+		w, h   int
+		maxW   float64
+		ww, wh float64
+	}{
+		{1920, 1080, imageW, 360, 202.5},
+		{1080, 1920, imageW, 151.875, 270},
+		{320, 180, imageW, 320, 180},
+		{1920, 1080, threadImageW, 240, 135},
+	} {
+		if w, h := fit(c.w, c.h, c.maxW); w != c.ww || h != c.wh {
+			t.Errorf("fit(%d, %d, %v) = %v×%v, want %v×%v", c.w, c.h, c.maxW, w, h, c.ww, c.wh)
+		}
+	}
+}

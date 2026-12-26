@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,12 +146,30 @@ type File struct {
 	ThumbW int
 	ThumbH int
 	Anim   string
+	Type   string // slack's filetype
+	OrigW  int
+	OrigH  int
 	Err    string // why the preview couldn't be fetched
 }
 
 func (f File) Animated() bool { return f.Mime == "image/gif" }
 
 func (f File) IsImage() bool { return strings.HasPrefix(f.Mime, "image/") && f.Thumb != "" }
+
+func (f File) IsVideo() bool {
+	if strings.HasPrefix(f.Mime, "video/") {
+		return true
+	}
+	switch strings.ToLower(f.Type) {
+	case "mp4", "mov", "webm":
+		return true
+	}
+	switch strings.ToLower(path.Ext(f.Name)) {
+	case ".mp4", ".mov", ".webm":
+		return true
+	}
+	return false
+}
 
 func (m Message) IsReply() bool { return m.ThreadTS != "" && m.ThreadTS != m.TS }
 
@@ -243,35 +262,27 @@ func (PresenceChanged) event() {}
 
 type Backend interface {
 	Bootstrap(ctx context.Context) (Snapshot, error)
-	// History returns the most recent messages, oldest first.
 	History(ctx context.Context, channel string) ([]Message, error)
-	// Replies returns the parent, then the replies oldest first.
 	Replies(ctx context.Context, channel string, thread TS) ([]Message, error)
 	Send(ctx context.Context, channel string, thread TS, text string) (TS, error)
 	Edit(ctx context.Context, channel string, ts TS, text string) error
 	React(ctx context.Context, channel string, ts TS, name string) error
 	Members(ctx context.Context, channel string) ([]string, error)
-	// Search returns the best matches first, or the newest first when byTime is set.
 	Search(ctx context.Context, query string, byTime bool) ([]Hit, error)
-	// Around returns ts with up to before older and after newer messages,
-	// oldest first. latest is set when nothing newer was left out.
 	Around(ctx context.Context, channel string, ts TS, before, after int) (msgs []Message, latest bool, err error)
-	// Browse returns the workspace's public channels.
 	Browse(ctx context.Context) ([]Channel, error)
 	SetTopic(ctx context.Context, channel, topic string) error
-	// SetAway(false) returns the user to automatic presence.
 	SetAway(ctx context.Context, away bool) error
 	SetStatus(ctx context.Context, text string) error
 	Presence(ctx context.Context, user string) (away bool, err error)
 	Upload(ctx context.Context, channel string, thread TS, name string, data []byte) error
-	// ReadCursor returns "" when slack doesn't say.
 	ReadCursor(ctx context.Context, channel string) (TS, error)
 	Info(ctx context.Context, channel string) (Channel, error)
 	Join(ctx context.Context, name string) (Channel, error)
 	OpenDM(ctx context.Context, user string) (Channel, error)
 	Download(ctx context.Context, url string, w io.Writer) error
+	FileHeaders(url string) map[string]string
 	Mark(ctx context.Context, channel string, ts TS) error
 	MarkThread(ctx context.Context, channel string, thread, ts TS) error
-	// Listen blocks until ctx ends.
 	Listen(ctx context.Context, emit func(Event)) error
 }

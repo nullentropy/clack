@@ -811,6 +811,8 @@ func (s *Store) Download(ctx context.Context, id string, full bool, w io.Writer)
 	return s.backend.Download(ctx, url, w)
 }
 
+func (s *Store) FileHeaders(url string) map[string]string { return s.backend.FileHeaders(url) }
+
 func (s *Store) DownloadAnim(ctx context.Context, id string, full bool, w io.Writer) error {
 	f, ok := s.File(id)
 	if !ok {

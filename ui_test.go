@@ -464,3 +464,53 @@ func kids(n caution.Node) []caution.Node {
 	}
 	return out
 }
+
+func TestVideoRebuild(t *testing.T) {
+	sc, _, _ := mountTestWindow(t)
+	var before *reel
+	for deadline := time.Now().Add(3 * time.Second); before == nil; time.Sleep(5 * time.Millisecond) {
+		runOnSession(t, sc, func() {
+			sc.win.open("C2")
+			if r := sc.win.reels["t/F4"]; r != nil {
+				before = r
+				r.v.Play()
+			}
+		})
+		if time.Now().After(deadline) {
+			t.Fatal("the demo video never showed in C2")
+		}
+	}
+	runOnSession(t, sc, func() {
+		sc.win.timeline.restyle("U3")
+		after := sc.win.reels["t/F4"]
+		if after != before || !sc.win.shows(after.v) || !after.v.Playing() {
+			t.Errorf("after a rebuild: same reel %v, shown %v, playing %v", after == before, sc.win.shows(after.v), after.v.Playing())
+		}
+	})
+}
+
+func TestVideoEnlarge(t *testing.T) {
+	sc, _, _ := mountTestWindow(t)
+	var r *reel
+	for deadline := time.Now().Add(3 * time.Second); r == nil; time.Sleep(5 * time.Millisecond) {
+		runOnSession(t, sc, func() {
+			sc.win.open("C2")
+			r = sc.win.reels["t/F4"]
+		})
+		if time.Now().After(deadline) {
+			t.Fatal("the demo video never showed in C2")
+		}
+	}
+	runOnSession(t, sc, func() {
+		r.v.Play()
+		r.at = 1.5
+		sc.win.showVideo(r)
+		if sc.win.overlay == nil || r.v.Playing() {
+			t.Fatalf("enlarged: dialog open %v, inline still playing %v", sc.win.overlay != nil, r.v.Playing())
+		}
+		sc.win.closeOverlay()
+		if !r.v.Playing() || r.at != 1.5 {
+			t.Errorf("closed: inline playing %v at %v, want playing at 1.5", r.v.Playing(), r.at)
+		}
+	})
+}

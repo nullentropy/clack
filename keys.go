@@ -57,6 +57,10 @@ func (w *window) step(by int) {
 }
 
 func (w *window) closeOverlay() {
+	if closed := w.overlayClosed; closed != nil {
+		w.overlayClosed = nil
+		closed()
+	}
 	w.fitOverlay = nil
 	w.directory = nil
 	if w.overlay != nil {
@@ -76,11 +80,11 @@ func (w *window) showDialog(title string, width, height float64, content caution
 	return dlg
 }
 
-func (w *window) closeBar() *caution.PanelNode {
-	close := caution.Button("Close").Height(26).OnClick(w.closeOverlay).
-		Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)})
+func (w *window) closeBar(more ...caution.Node) *caution.PanelNode {
+	close := caution.Button("Close").Height(26).OnClick(w.closeOverlay)
 	close.Focus()
-	return caution.Panel().Dock("bottom").Height(closeBarH).Kids(close)
+	return caution.Panel().Dock("bottom").Height(closeBarH).Kids(
+		caution.HStack().Gap(8).Anchor(caution.A{Right: caution.Px(12), CenterY: caution.Px(0)}).Kids(append(more, close)...))
 }
 
 const closeBarH = 44

@@ -249,7 +249,7 @@ func (w *window) unpark() {
 	}
 }
 
-func (w *window) shows(n *caution.ImageNode) bool {
+func (w *window) shows(n caution.Node) bool {
 	return !w.closed && under(n, w.root)
 }
 

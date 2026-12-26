@@ -58,6 +58,8 @@ type window struct {
 	showing chan struct{}
 	closed  bool
 	parked  map[*caution.ImageNode]parkedGIF
+	reels   map[string]*reel
+	moving  []*reel
 
 	backdrop *caution.PanelNode
 	backFrag string
@@ -98,12 +100,13 @@ type window struct {
 	farBar     *caution.PanelNode
 	directory  []chat.Channel // public channels, while Jump to is open
 
-	overlay     *caution.DialogNode
-	fitOverlay  func(width, height float64)
-	dropHint    *caution.PanelNode
-	toasts      *caution.StackNode
-	toastCorner string
-	threadW     float64
+	overlay       *caution.DialogNode
+	fitOverlay    func(width, height float64)
+	overlayClosed func()
+	dropHint      *caution.PanelNode
+	toasts        *caution.StackNode
+	toastCorner   string
+	threadW       float64
 }
 
 func newWindow(sc *screen, store *chat.Store) *window {
@@ -121,6 +124,7 @@ func newWindow(sc *screen, store *chat.Store) *window {
 		return w.messageRow(m, prev, nickW, true, w.timeline.findIn(m))
 	})
 	w.timeline.self = store.Self()
+	w.timeline.placed = w.placeReels
 	// room above the oldest message, so the find bar never covers it
 	w.timeline.col.Anchor(caution.A{Left: caution.Px(0), Right: caution.Px(0), Top: caution.Px(8 + findBarH)})
 
@@ -137,6 +141,7 @@ func newWindow(sc *screen, store *chat.Store) *window {
 	w.threadLog = newLogView(threadNick, w.nickName, func(m chat.Message, prev *chat.Message, nickW float64) caution.Node {
 		return w.messageRow(m, prev, nickW, false, w.threadLog.findIn(m))
 	})
+	w.threadLog.placed = w.placeReels
 	threadBody := caution.Panel().Kids(caution.Scroll().InsetBottom(8).StickBottom().Anchor(fill).Kids(w.threadLog.col))
 	w.threadBack = caution.Button("‹ Results").Height(26).Hidden(true).Anchor(caution.A{Right: caution.Px(84), CenterY: caution.Px(0)}).
 		OnClick(w.showResults)
@@ -802,6 +807,7 @@ type logView struct {
 	reveal         bool           // scroll to spot once its row is built
 	under          float64        // the height of a bar floating over the top
 	spotReach      *caution.PanelNode
+	placed         func() // runs once new rows are in, before the rows they replace go
 }
 
 const markDropped = -2
@@ -818,7 +824,7 @@ func (v *logView) sync(key string, msgs []chat.Message, empty string) *caution.S
 		n := len(v.shown)
 		for i := range n {
 			if !msgs[i].Equal(v.shown[i]) {
-				v.slots[i].Clear().Kids(v.fill(msgs, i)...)
+				v.refill(msgs, i)
 			}
 		}
 		v.add(msgs, n)
@@ -841,7 +847,7 @@ func (v *logView) sync(key string, msgs []chat.Message, empty string) *caution.S
 func (v *logView) restyle(user string) {
 	for i, m := range v.shown {
 		if m.User == user {
-			v.slots[i].Clear().Kids(v.fill(v.shown, i)...)
+			v.refill(v.shown, i)
 		}
 	}
 }
@@ -875,8 +881,20 @@ func (v *logView) dropFront(msgs []chat.Message) bool {
 			v.markAt = markDropped
 		}
 	}
-	v.slots[0].Clear().Kids(v.fill(msgs, 0)...)
+	v.refill(msgs, 0)
 	return true
+}
+
+func (v *logView) refill(msgs []chat.Message, i int) {
+	slot := v.slots[i]
+	old := slot.NumKids()
+	slot.Kids(v.fill(msgs, i)...)
+	if v.placed != nil {
+		v.placed()
+	}
+	for range old {
+		slot.Kid(0).Base().Remove()
+	}
 }
 
 func (v *logView) add(msgs []chat.Message, from int) *caution.StackNode {
@@ -892,6 +910,9 @@ func (v *logView) add(msgs []chat.Message, from int) *caution.StackNode {
 			v.revealSpot()
 		}
 	}
+	if v.placed != nil {
+		v.placed()
+	}
 	return last
 }
 
@@ -904,7 +925,7 @@ func (v *logView) setSpot(ts chat.TS, find *regexp.Regexp) {
 		if m.TS != old && m.TS != ts {
 			continue
 		}
-		v.slots[i].Clear().Kids(v.fill(v.shown, i)...)
+		v.refill(v.shown, i)
 		if m.TS == ts && ts != "" {
 			v.revealSpot()
 		}
@@ -1013,7 +1034,7 @@ func (w *window) messageRow(m chat.Message, prev *chat.Message, nickW float64, r
 		maxW = threadImageW
 	}
 	for _, f := range m.Files {
-		lines = append(lines, w.attachment(f, maxW))
+		lines = append(lines, w.attachment(f, maxW, !replies))
 	}
 	for _, a := range m.Attachments {
 		lines = append(lines, w.card(a))
@@ -1247,26 +1268,37 @@ func replyColor(m chat.Message) string {
 	return "$accent"
 }
 
-func (w *window) attachment(f chat.File, maxW float64) caution.Node {
+func (w *window) attachment(f chat.File, maxW float64, inThread bool) caution.Node {
+	if f.IsVideo() {
+		return w.video(f, maxW, inThread)
+	}
 	if f.Err != "" {
 		return caution.Label(fmt.Sprintf("[%s · couldn't load: %s]", f.Name, f.Err)).
 			Mono().FontSize(fontSize).Color("$inkDim").Wrap().Selectable()
 	}
 	if !f.IsImage() || f.ThumbW <= 0 || f.ThumbH <= 0 {
-		return w.richText([]caution.Span{
-			{Text: "[", Mono: true},
-			{Text: "↓ " + f.Name, Mono: true, Color: "$link", Action: "file:" + f.ID},
-			{Text: " · " + byteSize(f.Size) + "]", Mono: true},
-		}, "$inkDim")
+		return w.fileChip(f)
 	}
-	scale := min(1, maxW/float64(f.ThumbW), imageH/float64(f.ThumbH))
-	pw, ph := float64(f.ThumbW)*scale, float64(f.ThumbH)*scale
+	pw, ph := fit(f.ThumbW, f.ThumbH, maxW)
 	img := caution.Image("/files/" + url.PathEscape(f.ID)).Anchor(fill).Fit("contain").Radius(4).Alt(f.Name)
 	w.animate(img, f, false)
 	return caution.HStack().Kids(caution.Panel().Width(pw).Height(ph).Tip(f.Name).Kids(
 		img,
 		caution.Glass().Anchor(fill).OnPick(func(float64, float64, caution.Node) { w.showImage(f) }),
 	))
+}
+
+func (w *window) fileChip(f chat.File) *caution.RichTextNode {
+	return w.richText([]caution.Span{
+		{Text: "[", Mono: true},
+		{Text: "↓ " + f.Name, Mono: true, Color: "$link", Action: "file:" + f.ID},
+		{Text: " · " + byteSize(f.Size) + "]", Mono: true},
+	}, "$inkDim")
+}
+
+func fit(w, h int, maxW float64) (float64, float64) {
+	scale := min(1, maxW/float64(w), imageH/float64(h))
+	return float64(w) * scale, float64(h) * scale
 }
 
 func (w *window) showImage(f chat.File) {

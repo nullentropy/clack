@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -75,6 +76,7 @@ var demoHistory = map[string][]demoLine{
 		{4 * time.Hour, "U1", "Nice. Did the odds move?"},
 		{4*time.Hour - time.Minute, "U3", "Up to 2^276,709 to 1 against. Long tail is still the Nutri-Matic."},
 		{4*time.Hour - 2*time.Minute, "U2", "<@U2> has joined the channel"},
+		{3*time.Hour + 45*time.Minute, "U3", "Footage from the test run."},
 		{3*time.Hour + 30*time.Minute, "U1", "Try `IMPROBABILITY=finite` and count the *whales*, not the _petunias_:\n```\ngo test -run=NONE -bench=. -benchmem ./drive\n```"},
 		{3 * time.Hour, "U2", "<@U0> want to pair on the Nutri-Matic? ~Thursday~ Friday works too, I never could get the hang of Thursdays. Notes from last time: <https://example.com/notes/nutri-matic-2026-10-12|Nutri-Matic notes>"},
 	},
@@ -124,6 +126,9 @@ var demoFiles = map[string]map[time.Duration][]File{
 		},
 		4 * time.Hour: {
 			{ID: "F3", Name: "drive-spinning-up.gif", Mime: "image/gif", Size: 18000, URL: "demo:spin", Thumb: "demo:spin", ThumbW: 320, ThumbH: 120, Anim: "demo:spin"},
+		},
+		3*time.Hour + 45*time.Minute: {
+			{ID: "F4", Name: "test-run.mp4", Mime: "video/mp4", Type: "mp4", Size: len(demoClip), URL: "demo:clip", Thumb: "demo:clip-poster", ThumbW: 480, ThumbH: 270, OrigW: 480, OrigH: 270},
 		},
 	},
 }
@@ -375,9 +380,25 @@ func (d *Demo) SetTopic(ctx context.Context, channel, topic string) error {
 	return nil
 }
 
+var (
+	//go:embed demo-clip.mp4
+	demoClip []byte
+	//go:embed demo-clip.jpg
+	demoPoster []byte
+)
+
+func (d *Demo) FileHeaders(string) map[string]string { return nil }
+
 func (d *Demo) Download(_ context.Context, url string, w io.Writer) error {
-	if url == "demo:spin" {
+	switch url {
+	case "demo:spin":
 		return gif.EncodeAll(w, spinGIF())
+	case "demo:clip":
+		_, err := w.Write(demoClip)
+		return err
+	case "demo:clip-poster":
+		_, err := w.Write(demoPoster)
+		return err
 	}
 	if url != "demo:bench" {
 		return fmt.Errorf("%s isn't available offline", url)

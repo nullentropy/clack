@@ -133,6 +133,8 @@ func (f *fakeBackend) MarkThread(_ context.Context, _ string, _, ts TS) error {
 	return nil
 }
 
+func (f *fakeBackend) FileHeaders(string) map[string]string { return nil }
+
 func (f *fakeBackend) Download(_ context.Context, url string, w io.Writer) error {
 	_, err := io.WriteString(w, "contents of "+url)
 	return err
@@ -999,3 +1001,20 @@ func TestAround(t *testing.T) {
 }
 
 func must[T any](v T, _ bool) T { return v }
+
+func TestIsVideo(t *testing.T) {
+	for _, c := range []struct {
+		f    File
+		want bool
+	}{
+		{File{Mime: "video/quicktime"}, true},
+		{File{Type: "webm"}, true},
+		{File{Name: "petunias.MOV"}, true},
+		{File{Name: "towel.mp4.png", Mime: "image/png"}, false},
+		{File{Name: "notes.pdf", Mime: "application/pdf", Type: "pdf"}, false},
+	} {
+		if got := c.f.IsVideo(); got != c.want {
+			t.Errorf("%+v: IsVideo = %v", c.f, got)
+		}
+	}
+}
